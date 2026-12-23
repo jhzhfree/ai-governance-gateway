@@ -1,0 +1,24 @@
+{
+  "verify_url": "http://127.0.0.1:8081/api/v1/verify",
+  "app_id": "22222222-2222-2222-2222-222222222222",
+  "audience": "https://127.0.0.1:18443/api/v1/security/proxy",
+  "routes": [
+    {
+      "kind": "mcp",
+      "alias": "passages",
+      "endpoint": "https://akb.example.org/api/knowledge/agent/passages",
+      "target": "akb.passages",
+      "version": "1",
+      "resource": "kb:1",
+      "action": "read",
+      "token_env": "SEC_UPSTREAM_AKB",
+      "akb": {
+        "tenant_id": "demo",
+        "agent_id": "11111111-1111-1111-1111-111111111111",
+        "subject": "analyst",
+        "knowledge_base_id": 1,
+        "user_code": "replace-with-akb-user-code"
+      }
+    }
+  ]
+}

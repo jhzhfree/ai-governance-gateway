@@ -28,7 +28,7 @@ dialog{border:1px solid #cad7df;border-radius:14px;width:min(92%,540px);padding:
 <button class="primary" id="run">运行检测</button></article>
 <article><h2>策略决策</h2><output id="decision">等待检测</output><p id="reason">检测完成后显示风险等级、命中类型与决策编号。</p><pre id="detail"></pre></article></div></section>
 <section id="policy" hidden><article><h2>当前证书绑定的身份与工具权限</h2><pre id="rules"></pre></article></section>
-<section id="events" hidden><article><div class="row"><b>最近 100 条风险与操作记录</b><button id="refresh">刷新</button></div><table><thead><tr><th>时间</th><th>主体</th><th>阶段</th><th>决策</th><th>风险</th><th>审批</th></tr></thead><tbody id="rows"></tbody></table></article></section>
+<section id="events" hidden><article><div class="row"><b>最近 100 条风险与操作记录</b><select id="auditFilter" aria-label="审计筛选"><option value="all">全部事件</option><option value="result">代理返回检查</option><option value="block">已拦截</option></select><button id="refresh">刷新</button></div><table><thead><tr><th>时间</th><th>主体</th><th>阶段</th><th>决策</th><th>风险</th><th>原因</th><th>审批</th></tr></thead><tbody id="rows"></tbody></table></article></section>
 <section id="ledger" hidden><article>
 <div class="row"><h2>业务回执</h2><select id="filter" aria-label="回执状态"><option value="all">全部状态</option><option value="open">待核实与处理中</option><option value="failed">未成功</option><option value="done">已成功</option></select>
 <button id="reload">刷新台账</button></div>
@@ -68,7 +68,7 @@ $('run').onclick=async()=>{
  try{const d=await api($('stage').value,{text:$('content').value})
  $('decision').dataset.state=d.decision
  $('decision').textContent=d.decision==='BLOCK'?'已拦截':'允许'
- $('reason').textContent=d.level+' · '+d.risk_score+' / 100 · '+d.reason
+ $('reason').textContent=d.risk_level+' · '+d.risk_score+' / 100 · '+d.reason
  $('detail').textContent='决策编号\n'+d.decision_id
  }catch(e){$('decision').textContent='未取得决策';throw e}finally{$('run').disabled=false}
 }
@@ -107,12 +107,15 @@ $('reload').onclick=ledger
 async function refresh(){
  const events=await api('audit/events');$('rows').replaceChildren()
  for(const e of events){
+ if($('auditFilter').value==='result'&&!e.stage.endsWith('/result'))continue
+ if($('auditFilter').value==='block'&&e.result.decision!=='BLOCK')continue
  const row=$('rows').insertRow(),d=e.result
- for(const v of [new Date(e.created).toLocaleString(),e.actor,e.stage,d.decision,d.level])row.insertCell().textContent=v
+ for(const v of [new Date(e.created).toLocaleString(),e.actor,e.stage,d.decision,d.risk_level,d.reason])row.insertCell().textContent=v
  if(d.approval_id){const b=document.createElement('button');b.textContent='查看';b.onclick=()=>review(d.approval_id);row.insertCell().append(b)}
  }
 }
 $('close').onclick=()=>$('review').close()
+$('auditFilter').onchange=refresh
 $('refresh').onclick=refresh
 load()
 </script></html>

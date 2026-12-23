@@ -1,0 +1,24 @@
+{
+  "spiffe://demo.local/analyst": {
+    "tenant_id": "demo",
+    "application_id": "22222222-2222-2222-2222-222222222222",
+    "subject": "analyst",
+    "agent_id": "11111111-1111-1111-1111-111111111111",
+    "tools": [
+      {
+        "tool_id": "proxy:mcp:passages",
+        "tool_version": "1",
+        "resource": "kb:1",
+        "action": "read",
+        "environment": "test",
+        "arguments": {}
+      }
+    ]
+  },
+  "spiffe://demo.local/reviewer": {
+    "tenant_id": "demo",
+    "application_id": "console",
+    "subject": "reviewer",
+    "reviewer": true
+  }
+}

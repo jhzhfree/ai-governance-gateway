@@ -890,7 +890,7 @@
           },
           "text": {
             "type": "string",
-            "description": "Required for LLM and agent requests. MCP accepts arguments instead."
+            "description": "Required for LLM, agent and AKB passage routes. AKB accepts a keyword of 1–80 characters without arguments and returns a JSON array encoded in output. Other MCP routes accept arguments."
           },
           "operation": {
             "type": "string",

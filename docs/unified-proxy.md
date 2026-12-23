@@ -15,6 +15,8 @@
 
 不处理 MCP 初始化、长连接、Agent 异步任务、文件或多模态结果。工具适配器必须在服务端限定实际资源并核验业务权限。不要把带高权限的通用工具端点直接暴露给代理。
 
+AKB 正文使用独立的 [受控知识片段检索](governed-passages.md) 路由。该路由沿用 MCP 工具作用域，输入为 text 关键词，向 AKB 发送 REST 查询，并在交付前比对两次检索结果。
+
 ## 接入步骤
 
 1. 在 Agent IAM 运行 V2 迁移，参照[接入手册](https://github.com/jhzhfree/agent-iam/blob/feat/agent-guardrails-v1/docs/zh-CN/gateway-access.md)配置应用、代理范围和凭证。应用资源、registry 的 audience、DPoP 的 htu 均须匹配对外 POST /api/v1/security/proxy 的完整 URL。

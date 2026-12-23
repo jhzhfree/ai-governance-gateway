@@ -116,8 +116,9 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(403)
 			return
 		}
+		plainMCP := route.Kind == "mcp" && route.AKB == nil
 		if r.URL.RawQuery != "" || q.Action != "" || q.Resource != "" || q.Version != "" || q.Execution == "" || len(q.Execution) > 128 ||
-			(route.Kind == "mcp" && q.Text != "") || (route.Kind != "mcp" && (strings.TrimSpace(q.Text) == "" || len(q.Args) > 0)) {
+			(route.AKB != nil && (len([]rune(q.Text)) > 80 || q.Args != nil)) || (plainMCP && q.Text != "") || (!plainMCP && (strings.TrimSpace(q.Text) == "" || len(q.Args) > 0)) {
 			w.WriteHeader(400)
 			return
 		}

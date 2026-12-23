@@ -16,6 +16,7 @@ import (
 
 // Routes are operator-owned. Caller data never supplies a URL, model or credential.
 type Route struct {
+	AKB       *AKBBinding `json:"akb,omitempty"`
 	EAC       *EACBinding `json:"eac,omitempty"`
 	Kind      string      `json:"kind"`
 	Alias     string      `json:"alias"`
@@ -26,6 +27,7 @@ type Route struct {
 	Action    string      `json:"action"`
 	TokenEnv  string      `json:"token_env"`
 	token     string
+	akbKey    string
 	deviceKey ed25519.PrivateKey
 }
 type Registry struct {
@@ -66,6 +68,12 @@ func (s *Service) WithRegistry(data []byte, env func(string) string) error {
 		r := &reg.Routes[i]
 		if !aliasRE.MatchString(r.Alias) || seen[r.Alias] || !safeEndpoint(r.Endpoint) || r.Version == "" || r.Resource == "" || r.Target == "" || !strings.HasPrefix(r.TokenEnv, "SEC_UPSTREAM_") {
 			return invalid
+		}
+		if r.AKB != nil {
+			r.akbKey = env(r.TokenEnv + "_GATEWAY_KEY")
+			if !r.validAKB() || len(r.akbKey) < 32 {
+				return invalid
+			}
 		}
 		if r.EAC != nil && (!r.validEAC() || !r.loadDevice(env(r.TokenEnv+"_DPOP_SEED"))) {
 			return invalid
@@ -121,7 +129,7 @@ func (r Route) matches(t Tool) bool {
 func (g *Registry) find(p Principal, alias string) (Route, bool) {
 	if g != nil && !p.Reviewer && p.Application == g.Application {
 		for _, r := range g.Routes {
-			if r.Alias == alias && (r.EAC == nil || r.EAC.matches(p)) {
+			if r.Alias == alias && (r.AKB == nil || r.AKB.matches(p)) && (r.EAC == nil || r.EAC.matches(p)) {
 				for _, t := range p.Tools {
 					if r.matches(t) {
 						return r, true
@@ -136,6 +144,9 @@ func (g *Registry) find(p Principal, alias string) (Route, bool) {
 func (g *Registry) verify(ctx context.Context, in *http.Request, p Principal, r Route) (entitlement, int) {
 	scheme, token, ok := strings.Cut(in.Header.Get("Authorization"), " ")
 	proof := in.Header.Get("DPoP")
+	if r.AKB != nil && (scheme != "DPoP" || len(in.Header.Values("DPoP")) != 1) {
+		return entitlement{}, http.StatusUnauthorized
+	}
 	if !ok || token == "" || len(in.Header.Values("Authorization")) != 1 || !(scheme == "Bearer" && strings.HasPrefix(token, "agk_") || scheme == "DPoP" && proof != "") {
 		return entitlement{}, 401
 	}
@@ -251,12 +262,18 @@ func (g *Registry) send(ctx context.Context, r Route, q Request, id string) (str
 
 // A committed dispatch is never retried automatically, even on timeout.
 func (s *Service) forward(w http.ResponseWriter, ctx context.Context, p Principal, r Route, q Request, d DecisionResult) {
-	text, ok := s.registry.send(ctx, r, q, d.ID)
+	var text string
+	var ok bool
 	event := decide(0, "DELIVERED")
-	if !ok {
-		event = decide(100, "UPSTREAM_OUTCOME_UNKNOWN")
-	} else if reason := Detect(text); reason != "" {
-		event = decide(100, reason)
+	if r.AKB != nil {
+		text, event, ok = s.retrieve(ctx, p, r, q)
+	} else {
+		text, ok = s.registry.send(ctx, r, q, d.ID)
+		if !ok {
+			event = decide(100, "UPSTREAM_OUTCOME_UNKNOWN")
+		} else if reason := Detect(text); reason != "" {
+			event = decide(100, reason)
+		}
 	}
 	event.ID = d.ID + "-result"
 	event.Policy = d.Policy
