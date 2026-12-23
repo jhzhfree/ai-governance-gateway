@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Agent Security",
-    "version": "0.2.0"
+    "version": "0.3.0"
   },
   "servers": [
     {
@@ -604,21 +604,28 @@
         ],
         "responses": {
           "200": {
-            "description": "Success",
+            "description": "Security decision or business receipt. Only SUCCESS confirms the EAC operation.",
             "content": {
               "application/json": {
                 "schema": {
-                  "allOf": [
+                  "anyOf": [
                     {
-                      "$ref": "#/components/schemas/Decision"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Decision"
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "output": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
-                      "type": "object",
-                      "properties": {
-                        "output": {
-                          "type": "string"
-                        }
-                      }
+                      "$ref": "#/components/schemas/BusinessReceipt"
                     }
                   ]
                 }
@@ -638,7 +645,10 @@
             "description": "Unknown upstream outcome. Do not retry automatically."
           },
           "503": {
-            "description": "Verification or audit unavailable"
+            "description": "Verification, receipt lookup or audit unavailable. Reconcile before any new write."
+          },
+          "404": {
+            "description": "No matching execution for this identity and route"
           }
         },
         "requestBody": {
@@ -809,7 +819,9 @@
             "description": "Registered route alias"
           },
           "execution_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
           },
           "approval_id": {
             "type": "string"
@@ -823,6 +835,102 @@
           "text": {
             "type": "string",
             "description": "Required for LLM and agent requests. MCP accepts arguments instead."
+          },
+          "operation": {
+            "type": "string",
+            "enum": [
+              "status"
+            ],
+            "description": "EAC only. Query the original execution without dispatching a write."
+          }
+        },
+        "if": {
+          "required": [
+            "operation"
+          ]
+        },
+        "then": {
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "arguments"
+                ]
+              },
+              {
+                "required": [
+                  "text"
+                ]
+              },
+              {
+                "required": [
+                  "approval_id"
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "BusinessReceipt": {
+        "type": "object",
+        "required": [
+          "decision",
+          "decision_id",
+          "execution_id",
+          "invocation_id",
+          "business_status"
+        ],
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "RECEIPT"
+            ]
+          },
+          "decision_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "execution_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "invocation_id": {
+            "type": "string",
+            "pattern": "^([a-f0-9]{48})?$"
+          },
+          "business_status": {
+            "type": "string",
+            "enum": [
+              "UNKNOWN",
+              "PENDING_APPROVAL",
+              "QUEUED",
+              "LEASED",
+              "DISPATCHING",
+              "RUNNING",
+              "SUCCESS",
+              "FAILED",
+              "DENIED",
+              "REJECTED",
+              "CANCELLED",
+              "EXPIRED"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "if": {
+          "properties": {
+            "invocation_id": {
+              "const": ""
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "business_status": {
+              "const": "UNKNOWN"
+            }
           }
         }
       }

@@ -3,6 +3,7 @@ package security
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"io"
@@ -15,15 +16,17 @@ import (
 
 // Routes are operator-owned. Caller data never supplies a URL, model or credential.
 type Route struct {
-	Kind     string `json:"kind"`
-	Alias    string `json:"alias"`
-	Endpoint string `json:"endpoint"`
-	Target   string `json:"target"`
-	Version  string `json:"version"`
-	Resource string `json:"resource"`
-	Action   string `json:"action"`
-	TokenEnv string `json:"token_env"`
-	token    string
+	EAC       *EACBinding `json:"eac,omitempty"`
+	Kind      string      `json:"kind"`
+	Alias     string      `json:"alias"`
+	Endpoint  string      `json:"endpoint"`
+	Target    string      `json:"target"`
+	Version   string      `json:"version"`
+	Resource  string      `json:"resource"`
+	Action    string      `json:"action"`
+	TokenEnv  string      `json:"token_env"`
+	token     string
+	deviceKey ed25519.PrivateKey
 }
 type Registry struct {
 	VerifyURL   string  `json:"verify_url"`
@@ -64,6 +67,9 @@ func (s *Service) WithRegistry(data []byte, env func(string) string) error {
 		if !aliasRE.MatchString(r.Alias) || seen[r.Alias] || !safeEndpoint(r.Endpoint) || r.Version == "" || r.Resource == "" || r.Target == "" || !strings.HasPrefix(r.TokenEnv, "SEC_UPSTREAM_") {
 			return invalid
 		}
+		if r.EAC != nil && (!r.validEAC() || !r.loadDevice(env(r.TokenEnv+"_DPOP_SEED"))) {
+			return invalid
+		}
 		switch r.Kind {
 		case "llm":
 			if r.Action != "read" {
@@ -92,6 +98,22 @@ func (s *Service) WithRegistry(data []byte, env func(string) string) error {
 	return nil
 }
 
+// CheckProxySchema is read-only. Existing non-EAC registries can run on v2.
+func (s *Service) CheckProxySchema(ctx context.Context) error {
+	if s.registry == nil {
+		return nil
+	}
+	query := "SELECT decision_id FROM sec_dispatch LIMIT 0"
+	for _, route := range s.registry.Routes {
+		if route.EAC != nil {
+			query = "SELECT d.decision_id,b.owner_binding,b.upstream_id,b.business_status,b.changed_at FROM sec_dispatch d JOIN sec_business_receipt b USING(decision_id) LIMIT 0"
+			break
+		}
+	}
+	_, err := s.db.Exec(ctx, query)
+	return err
+}
+
 func (r Route) scope() string { return "proxy:" + r.Kind + ":" + r.Alias }
 func (r Route) matches(t Tool) bool {
 	return r.scope() == t.ID && r.Version == t.Version && r.Resource == t.Resource && r.Action == t.Action
@@ -99,7 +121,7 @@ func (r Route) matches(t Tool) bool {
 func (g *Registry) find(p Principal, alias string) (Route, bool) {
 	if g != nil && !p.Reviewer && p.Application == g.Application {
 		for _, r := range g.Routes {
-			if r.Alias == alias {
+			if r.Alias == alias && (r.EAC == nil || r.EAC.matches(p)) {
 				for _, t := range p.Tools {
 					if r.matches(t) {
 						return r, true

@@ -10,6 +10,7 @@
 |---|---|---|
 | llm | OpenAI Chat Completions | 单条用户文本、非流式、最多 512 个输出 token |
 | mcp | JSON-RPC tools/call | 适用于已处理会话的工具适配器，字符串枚举参数，仅接收 JSON 文本结果 |
+| mcp + eac | [EAC REST 适配](business-integration.md) | 固定工作负载、审批写入与按原执行号查单 |
 | agent | A2A message/send | 每条路由使用独立 Agent 端点，返回 Message 文本，强制审批 |
 
 不处理 MCP 初始化、长连接、Agent 异步任务、文件或多模态结果。工具适配器必须在服务端限定实际资源并核验业务权限。不要把带高权限的通用工具端点直接暴露给代理。

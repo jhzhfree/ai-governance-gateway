@@ -1,0 +1,215 @@
+package security
+
+import (
+	"bytes"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/jhzhfree/ai-governance-gateway/internal/testutil"
+)
+
+func TestApprovedTicketRecovery(t *testing.T) {
+	db := testutil.EmptyDatabase(t)
+	for range 2 {
+		if err := Install(t.Context(), db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var revoked, rebound atomic.Bool
+	var posts, gets atomic.Int32
+	var saved atomic.Value
+	worker := Principal{Tenant: "tenant", Application: "app", Agent: "worker", Subject: "owner", Tools: []Tool{{
+		ID: "proxy:mcp:ticket", Version: "1", Resource: "desk", Environment: "production", Action: "write", Arguments: map[string][]string{"title": {"maintenance"}},
+	}}}
+	reviewer := Principal{Tenant: "tenant", Application: "console", Reviewer: true, Subject: "reviewer"}
+	sibling := worker
+	sibling.Agent = "different"
+	policy, _ := json.Marshal(map[string]Principal{"spiffe://lab/worker": worker, "spiffe://lab/other": sibling, "spiffe://lab/reviewer": reviewer})
+	iam := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if revoked.Load() {
+			w.WriteHeader(403)
+			return
+		}
+		epoch := "epoch"
+		if rebound.Load() {
+			epoch = "new-binding"
+		}
+		respond(w, entitlement{Active: true, Application: "app", Subject: "owner", Agent: "worker", Scope: "proxy:mcp:ticket", Revision: 1, Epoch: epoch, Credential: "cred", Method: "API_KEY"})
+	}))
+	defer iam.Close()
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		k := r.Header.Get("Idempotency-Key")
+		if k == "" || r.Header.Get("Authorization") != "DPoP service" || r.Header.Get("DPoP") == "" || r.Header.Get("X-Delegation") != "" {
+			t.Error("identity or key mismatch")
+		}
+		switch r.Method + " " + r.URL.Path {
+		case "POST /v1/call/desk/submit":
+			posts.Add(1)
+			saved.Store(k)
+			var args map[string]string
+			if json.NewDecoder(r.Body).Decode(&args) != nil || len(args) != 1 || args["title"] != "maintenance" {
+				t.Error("unexpected arguments")
+			}
+			// Simulate a committed write with no response.
+			c, _, err := w.(http.Hijacker).Hijack()
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			c.Close()
+		case "GET /v1/receipt/desk/submit":
+			if k != saved.Load() {
+				t.Error("idempotency key changed")
+			}
+			n := gets.Add(1)
+			state := "SUCCESS"
+			id := strings.Repeat("a", 48)
+			if n == 1 || n == 3 {
+				state = "PENDING_APPROVAL"
+				w.WriteHeader(202)
+			}
+			if n == 4 {
+				id = strings.Repeat("b", 48)
+			}
+			respond(w, map[string]string{"status": state, "invocationId": id, "internal": "private data"})
+		default:
+			t.Error("unexpected operation")
+			w.WriteHeader(404)
+		}
+	}))
+	defer backend.Close()
+	cfg, _ := json.Marshal(Registry{Application: "app", VerifyURL: iam.URL, Audience: "https://gateway.example/proxy", Routes: []Route{{
+		Alias: "ticket", Kind: "mcp", Version: "1", Resource: "desk", Action: "write", Target: "desk/submit", Endpoint: backend.URL, TokenEnv: "SEC_UPSTREAM_TICKET", EAC: &EACBinding{"tenant", "worker", "owner"},
+	}}})
+	start := func() *Service {
+		s, err := New(db, policy)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.WithRegistry(cfg, func(string) string { return "service" }) == nil {
+			t.Fatal("missing device seed accepted")
+		}
+		if err = s.WithRegistry(cfg, func(k string) string {
+			if strings.HasSuffix(k, "_DPOP_SEED") {
+				return strings.Repeat("ab", 32)
+			}
+			return "service"
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	s := start()
+	call := func(who, path string, q Request, status int) map[string]string {
+		t.Helper()
+		b, _ := json.Marshal(q)
+		r := httptest.NewRequest("POST", base+path, bytes.NewReader(b))
+		uri, _ := url.Parse("spiffe://lab/" + who)
+		cert := &x509.Certificate{URIs: []*url.URL{uri}}
+		r.TLS = &tls.ConnectionState{VerifiedChains: [][]*x509.Certificate{{cert}}, PeerCertificates: []*x509.Certificate{cert}}
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-Security-Request", "1")
+		r.Header.Set("Authorization", "Bearer agk_fixture")
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		if w.Code != status || strings.Contains(w.Body.String(), "private data") {
+			t.Fatalf("got %d want %d", w.Code, status)
+		}
+		var out map[string]any
+		if status == 200 && json.Unmarshal(w.Body.Bytes(), &out) != nil {
+			t.Fatal("invalid reply")
+		}
+		fields := map[string]string{}
+		for k, v := range out {
+			fields[k], _ = v.(string)
+		}
+		return fields
+	}
+	q := Request{Tool: "ticket", Execution: "job-01", Args: map[string]string{"title": "maintenance"}}
+	check := Request{Operation: "status", Tool: "ticket", Execution: "job-01"}
+	call("worker", "proxy", check, 404)
+	call("worker", "proxy", Request{Tool: q.Tool, Execution: q.Execution, Args: map[string]string{"key": "injected"}}, 400)
+	call("worker", "proxy", Request{Tool: q.Tool, Execution: q.Execution, Operation: "status", Args: q.Args}, 400)
+	call("worker", "proxy", Request{Tool: q.Tool, Execution: q.Execution, Operation: "status", Approval: "unexpected"}, 400)
+	approval := call("worker", "proxy", q, 200)
+	if approval["decision"] != "APPROVAL" || posts.Load() != 0 {
+		t.Fatal("approval bypass")
+	}
+	q.Approval = approval["approval_id"]
+	call("reviewer", "approvals/"+q.Approval+"/approve", Request{}, 200)
+	unknown := call("worker", "proxy", q, 200)
+	if unknown["business_status"] != "UNKNOWN" || unknown["decision_id"] != saved.Load() {
+		t.Fatal(unknown)
+	}
+	s = start()
+	if call("worker", "proxy", q, 200)["decision"] != "BLOCK" {
+		t.Fatal("approval replay")
+	}
+	call("other", "proxy", check, 403)
+	revoked.Store(true)
+	call("worker", "proxy", check, 403)
+	revoked.Store(false)
+	rebound.Store(true)
+	call("worker", "proxy", check, 404)
+	rebound.Store(false)
+	opa := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		respond(w, map[string]any{"result": map[string]any{"allow": false, "revision": "denied"}})
+	}))
+	defer opa.Close()
+	if err := s.WithOPA(opa.URL, "denied"); err != nil {
+		t.Fatal(err)
+	}
+	call("worker", "proxy", check, 403)
+	s = start()
+	for _, state := range []string{"PENDING_APPROVAL", "SUCCESS", "SUCCESS"} {
+		got := call("worker", "proxy", check, 200)
+		if got["business_status"] != state || got["decision_id"] != unknown["decision_id"] {
+			t.Fatal(got)
+		}
+	}
+	call("worker", "proxy", check, 502)
+	if posts.Load() != 1 || gets.Load() != 4 {
+		t.Fatal("unexpected traffic", posts.Load(), gets.Load())
+	}
+}
+
+func TestReceiptMigrationReadiness(t *testing.T) {
+	ctx := t.Context()
+	db := testutil.EmptyDatabase(t)
+	if _, err := db.Exec(ctx, schema+"\n"+dispatchSchema); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, "INSERT INTO sec_dispatch(tenant,subject,execution,decision_id) VALUES('t','s','prior','d')"); err != nil {
+		t.Fatal(err)
+	}
+	s := Service{db: db, registry: &Registry{Routes: []Route{{}}}}
+	if err := s.CheckProxySchema(ctx); err != nil {
+		t.Fatal(err)
+	}
+	s.registry.Routes[0].EAC = &EACBinding{}
+	if s.CheckProxySchema(ctx) == nil {
+		t.Fatal("EAC enabled on old schema")
+	}
+	if err := Install(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CheckProxySchema(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// Rolling back to a v2 reader must preserve the original dispatch.
+	s.registry.Routes[0].EAC = nil
+	if err := s.CheckProxySchema(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var id string
+	if err := db.QueryRow(ctx, "SELECT decision_id FROM sec_dispatch WHERE execution='prior'").Scan(&id); err != nil || id != "d" {
+		t.Fatal(id, err)
+	}
+}

@@ -54,7 +54,7 @@ func main() {
 		if err := service.WithRegistry(read("SEC_REGISTRY"), os.Getenv); err != nil {
 			log.Fatal(err)
 		}
-		if _, err := pool.Exec(ctx, "SELECT decision_id FROM sec_dispatch LIMIT 0"); err != nil {
+		if err := service.CheckProxySchema(ctx); err != nil {
 			log.Fatal("proxy migration required")
 		}
 	}

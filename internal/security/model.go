@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	_ "embed"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jhzhfree/ai-governance-gateway/internal/database/migrations/guardrails"
 	"strings"
 )
 
@@ -16,7 +17,7 @@ var dispatchSchema string
 
 // Install is only invoked by the explicit migrate command.
 func Install(ctx context.Context, pool *pgxpool.Pool) error {
-	_, err := pool.Exec(ctx, schema+"\n"+dispatchSchema)
+	_, err := pool.Exec(ctx, schema+"\n"+dispatchSchema+"\n"+guardrails.BusinessReceipts)
 	return err
 }
 

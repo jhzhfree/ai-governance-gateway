@@ -29,6 +29,7 @@ type Tool struct {
 	Sensitive bool                `json:"sensitive"`
 }
 type Request struct {
+	Operation string            `json:"operation,omitempty"`
 	Text      string            `json:"text,omitempty"`
 	Tool      string            `json:"tool_id,omitempty"`
 	Version   string            `json:"tool_version,omitempty"`

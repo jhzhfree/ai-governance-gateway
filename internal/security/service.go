@@ -103,6 +103,10 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(400)
 		return
 	}
+	if q.Operation != "" && (path != "proxy" || q.Operation != "status") {
+		w.WriteHeader(400)
+		return
+	}
 	var route Route
 	var access entitlement
 	if path == "proxy" {
@@ -124,6 +128,22 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		q.Tool, q.Version, q.Resource, q.Action = route.scope(), route.Version, route.Resource, route.Action
+		if q.Operation == "status" {
+			if route.EAC == nil || q.Approval != "" || q.Args != nil {
+				w.WriteHeader(400)
+				return
+			}
+			s.checkReceipt(w, ctx, p, route, q, access)
+			return
+		}
+		if route.EAC != nil {
+			for name := range q.Args {
+				if strings.EqualFold(name, "key") {
+					w.WriteHeader(400)
+					return
+				}
+			}
+		}
 	}
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
@@ -218,6 +238,9 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				w.WriteHeader(409)
 				return
 			}
+			if route.EAC != nil {
+				_, err = tx.Exec(ctx, "INSERT INTO sec_business_receipt(decision_id,owner_binding) VALUES($1,$2)", d.ID, receiptBinding(p, route, access))
+			}
 		}
 	}
 	if err != nil || record(ctx, tx, p, stage, d) != nil || tx.Commit(ctx) != nil {
@@ -225,6 +248,10 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if path == "proxy" && d.Decision == "ALLOW" {
+		if route.EAC != nil {
+			s.exchangeReceipt(w, r.Context(), p, route, q, d.ID)
+			return
+		}
 		s.forward(w, r.Context(), p, route, q, d)
 		return
 	}
