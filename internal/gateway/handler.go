@@ -32,6 +32,7 @@ type Ledger interface {
 }
 
 type Handler struct {
+	Guardrails  ModelGuard
 	DeviceProof func(context.Context, *http.Request, string) (context.Context, error)
 	Keywords    *keyword.Service
 	Content     *contentaudit.Service
@@ -125,6 +126,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if h.Providers != nil {
 		h.serveProvider(w, r, id, token, req)
+		return
+	}
+	if h.Guardrails != nil {
+		problem(w, 503, "guardrails_require_provider", id)
 		return
 	}
 	if req.Model != "mock-text" || !req.Stream || req.MaxTokens < 1 || req.MaxTokens > 8 || len(req.Messages) != 1 || req.Messages[0].Role != "user" {

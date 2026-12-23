@@ -1,0 +1,42 @@
+package security
+
+import (
+	"context"
+	"crypto/rand"
+	_ "embed"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"strings"
+)
+
+//go:embed 001.sql
+var schema string
+
+// Install is only invoked by the explicit migrate command.
+func Install(ctx context.Context, pool *pgxpool.Pool) error {
+	_, err := pool.Exec(ctx, schema)
+	return err
+}
+
+// ModelGuard shares the detector and audit store with the standalone service.
+type ModelGuard struct{ Pool *pgxpool.Pool }
+
+func (g *ModelGuard) Check(ctx context.Context, tenant, project, requestID, stage string, parts ...string) (bool, error) {
+	d := decide(0, "CLEAN")
+	for _, s := range append(parts, strings.Join(parts, "")) {
+		if reason := Detect(s); reason != "" {
+			d = decide(100, reason)
+			break
+		}
+	}
+	d.ID = rand.Text()
+	d.Policy = "model-rules-v1"
+	tx, err := g.Pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback(ctx)
+	if err = record(ctx, tx, Principal{Tenant: tenant, Subject: project}, stage+"/"+requestID, d); err != nil {
+		return false, err
+	}
+	return d.Decision == "ALLOW", tx.Commit(ctx)
+}

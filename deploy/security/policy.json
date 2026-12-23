@@ -1,0 +1,10 @@
+{
+ "spiffe://demo.local/analyst": {
+   "tenant_id":"demo","application_id":"knowledge","subject":"analyst","agent_id":"research",
+   "tools":[
+    {"tool_id":"kb.search","tool_version":"1","action":"read","resource":"kb:public","environment":"test","arguments":{"scope":["public"]}},
+    {"tool_id":"ticket.update","tool_version":"1","action":"write","resource":"ticket:42","environment":"production","arguments":{"status":["open","closed"]}}
+   ]
+ },
+ "spiffe://demo.local/reviewer":{"tenant_id":"demo","application_id":"console","subject":"reviewer","reviewer":true}
+}

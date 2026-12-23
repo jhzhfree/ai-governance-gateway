@@ -1,0 +1,52 @@
+services:
+  database:
+    image: postgres:17.6-bookworm@sha256:f3bd19c606e442c3d7bdfa8002e03fe260a1023351e0ea4598032022b68dd6e3
+    environment:
+      POSTGRES_DB: guardrails
+      POSTGRES_PASSWORD: ${SEC_DB_PASSWORD:?Set a URL-safe random test password}
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "guardrails"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+  opa:
+    image: openpolicyagent/opa:1.4.2-static@sha256:3c995dc8a59f6ddfd92eb7404d2f7ff9fe71cd025d9251199957a8a6afbfd76e
+    command: ["run", "--server", "--addr=127.0.0.1:8181", "/guard.rego"]
+    volumes:
+      - ./guard.rego:/guard.rego:ro
+    ports:
+      - "127.0.0.1:8443:8443"
+  migrate:
+    image: local/guardrails:dev
+    command: ["migrate"]
+    environment:
+      AIGW_DATABASE_URL: postgres://postgres:${SEC_DB_PASSWORD}@database/guardrails?sslmode=disable
+    depends_on:
+      database:
+        condition: service_healthy
+  guardrails:
+    image: local/guardrails:dev
+    network_mode: service:opa
+    environment:
+      SEC_LISTEN: ":8443"
+      AIGW_DATABASE_URL: postgres://postgres:${SEC_DB_PASSWORD}@database/guardrails?sslmode=disable
+      SEC_POLICY: /policy.json
+      SEC_CERT: /server.crt
+      SEC_KEY: /server.key
+      SEC_CLIENT_CA: /ca.crt
+      SEC_OPA_URL: http://127.0.0.1:8181/v1/data/enterprise/security/decision
+      SEC_OPA_REVISION: demo-1
+    volumes:
+      - ./policy.json:/policy.json:ro
+      - ${SEC_TLS_DIR:?Set SEC_TLS_DIR}/server.crt:/server.crt:ro
+      - ${SEC_TLS_DIR}/server.key:/server.key:ro
+      - ${SEC_TLS_DIR}/ca.crt:/ca.crt:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      opa:
+        condition: service_started
+volumes:
+  db:

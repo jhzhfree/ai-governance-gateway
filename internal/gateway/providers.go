@@ -54,6 +54,21 @@ func (h *Handler) serveProvider(w http.ResponseWriter, r *http.Request, id, toke
 		problem(w, 403, "currency_mismatch", id)
 		return
 	}
+	if h.Guardrails != nil {
+		var texts []string
+		for _, m := range req.Messages {
+			texts = append(texts, m.Content)
+		}
+		allowed, err := h.Guardrails.Check(r.Context(), scope.Organization, scope.Project, id, "input", texts...)
+		if err != nil {
+			problem(w, 503, "guardrails_unavailable", id)
+			return
+		}
+		if !allowed {
+			problem(w, 403, "guardrails_blocked", id)
+			return
+		}
+	}
 	w, measured := h.measure(w, scope)
 	defer measured()
 	w, sealContent, captured := h.capture(w, r, id, token, scope, req)
@@ -180,6 +195,18 @@ func (h *Handler) serveProvider(w http.ResponseWriter, r *http.Request, id, toke
 			reply(503, "settlement_failed")
 			return
 		}
+		if h.Guardrails != nil {
+			var b outputBuffer
+			b.collect(value, false)
+			if code := b.check(ctx, h.Guardrails, scope.Organization, scope.Project, id); code != "" {
+				status := 403
+				if code == "guardrails_unavailable" {
+					status = 503
+				}
+				reply(status, code)
+				return
+			}
+		}
 		guardCtx, guardCancel := keywordFinishContext()
 		guardErr := keywordResponse(guardCtx, guard, &value, false)
 		guardCancel()
@@ -198,10 +225,11 @@ func (h *Handler) serveProvider(w http.ResponseWriter, r *http.Request, id, toke
 		_ = json.NewEncoder(w).Encode(value)
 		return
 	}
-	outcome = streamProvider(w, response.Body, req, id, route, settle, h.report, trace, ctx, guard)
+	outcome = streamProvider(w, response.Body, req, id, route, settle, h.report, trace, ctx, guard, h.Guardrails, scope.Organization, scope.Project)
 }
 
-func streamProvider(w http.ResponseWriter, body io.Reader, req Request, id string, route *provider.Route, settle func(int64) error, report func(string, string), trace *attemptTrace, ctx context.Context, guard *keyword.Session) circuit.Outcome {
+func streamProvider(w http.ResponseWriter, body io.Reader, req Request, id string, route *provider.Route, settle func(int64) error, report func(string, string), trace *attemptTrace, ctx context.Context, guard *keyword.Session, securityGuard ModelGuard, org, project string) circuit.Outcome {
+	var pending outputBuffer
 	started, finished := false, false
 	var actual *int64
 	write := func(data string) error {
@@ -230,7 +258,10 @@ func streamProvider(w http.ResponseWriter, body io.Reader, req Request, id strin
 			_ = write(string(data))
 		} else {
 			status := 502
-			if code == "keyword_unavailable" {
+			if code == "guardrails_blocked" {
+				status = 403
+			}
+			if code == "keyword_unavailable" || code == "guardrails_unavailable" {
 				status = 503
 			}
 			problem(w, status, code, id)
@@ -268,9 +299,20 @@ func streamProvider(w http.ResponseWriter, body io.Reader, req Request, id strin
 				fail("settlement_failed")
 				return circuit.Success
 			}
+			if securityGuard != nil {
+				if code := pending.check(ctx, securityGuard, org, project, id); code != "" {
+					fail(code)
+					return circuit.Success
+				}
+			}
 			if trace.complete() != nil {
 				fail("metadata_finalize_failed")
 				return circuit.Success
+			}
+			for _, frame := range pending.frames {
+				if write(frame) != nil {
+					return circuit.Neutral
+				}
 			}
 			_ = write("[DONE]")
 			return circuit.Success
@@ -298,12 +340,24 @@ func streamProvider(w http.ResponseWriter, body io.Reader, req Request, id strin
 			trace.usage(*value.Usage.PromptTokens, *value.Usage.CompletionTokens)
 			actual = &cost
 		}
+		if securityGuard != nil {
+			pending.collect(value, true)
+		}
 		if err := keywordResponse(ctx, guard, &value, true); err != nil {
 			_, code := keywordProblem(err)
 			fail(code)
 			return circuit.Neutral
 		}
 		normalized, _ := json.Marshal(value)
+		if securityGuard != nil {
+			pending.size += len(normalized)
+			if pending.size > 4<<20 {
+				fail("guardrails_response_too_large")
+				return circuit.Neutral
+			}
+			pending.frames = append(pending.frames, string(normalized))
+			continue
+		}
 		if write(string(normalized)) != nil {
 			trace.failed("downstream_write_failed")
 			return circuit.Neutral

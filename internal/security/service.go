@@ -1,0 +1,216 @@
+package security
+
+import (
+	"context"
+	"crypto/rand"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+//go:embed console.html
+var console []byte
+
+type Service struct {
+	endpoint, revision string
+	db                 *pgxpool.Pool
+	identities         map[string]Principal
+	policy             string
+}
+
+const base = "/api/v1/security/"
+
+func New(db *pgxpool.Pool, config []byte) (*Service, error) {
+	var ids map[string]Principal
+	if err := decode(strings.NewReader(string(config)), &ids); err != nil || len(ids) == 0 {
+		return nil, errors.New("invalid security policy")
+	}
+	for uri, p := range ids {
+		if !strings.HasPrefix(uri, "spiffe://") || p.Tenant == "" || p.Subject == "" || p.Application == "" || (!p.Reviewer && p.Agent == "") {
+			return nil, errors.New("invalid principal")
+		}
+		for _, t := range p.Tools {
+			if t.ID == "" || t.Version == "" || t.Resource == "" || (t.Environment != "production" && t.Environment != "test") {
+				return nil, errors.New("invalid tool")
+			}
+		}
+	}
+	return &Service{db: db, identities: ids, policy: "v1-" + digest(ids)}, nil
+}
+func decode(r io.Reader, v any) error {
+	d := json.NewDecoder(r)
+	d.DisallowUnknownFields()
+	if err := d.Decode(v); err != nil {
+		return err
+	}
+	if d.Decode(new(any)) != io.EOF {
+		return errors.New("trailing data")
+	}
+	return nil
+}
+func respond(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(v)
+}
+func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'")
+	if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 || len(r.TLS.PeerCertificates) == 0 || len(r.TLS.PeerCertificates[0].URIs) != 1 {
+		w.WriteHeader(401)
+		return
+	}
+	p, ok := s.identities[r.TLS.PeerCertificates[0].URIs[0].String()]
+	if !ok {
+		w.WriteHeader(403)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
+	defer cancel()
+	if r.Method == "GET" && r.URL.Path == "/" {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write(console)
+		return
+	}
+	if !strings.HasPrefix(r.URL.Path, base) {
+		w.WriteHeader(404)
+		return
+	}
+	path := strings.TrimPrefix(r.URL.Path, base)
+	if r.Method == "GET" {
+		s.get(ctx, w, p, path)
+		return
+	}
+	if r.Method != "POST" {
+		w.WriteHeader(405)
+		return
+	}
+	// Custom header prevents cross-origin form submissions with browser mTLS.
+	if r.Header.Get("Content-Type") != "application/json" || r.Header.Get("X-Security-Request") != "1" {
+		w.WriteHeader(415)
+		return
+	}
+	var q Request
+	if decode(http.MaxBytesReader(w, r.Body, 65536), &q) != nil {
+		w.WriteHeader(400)
+		return
+	}
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		w.WriteHeader(503)
+		return
+	}
+	defer tx.Rollback(ctx)
+	d := decide(0, "CLEAN")
+	switch path {
+	case "detect/input", "detect/output", "mcp/check-result", "rag/check":
+		if strings.TrimSpace(q.Text) == "" {
+			w.WriteHeader(400)
+			return
+		}
+		if code := Detect(q.Text); code != "" {
+			d = decide(100, code)
+		}
+	case "agent/authorize-action", "mcp/authorize", "approvals", "execution-grants/redeem":
+		if p.Reviewer || q.Execution == "" || len(q.Execution) > 128 || q.Tool == "" || q.Text != "" {
+			w.WriteHeader(400)
+			return
+		}
+		redeem := path == "execution-grants/redeem"
+		id := q.Approval
+		q.Approval = ""
+		binding := digest([]any{p, q, s.policy})
+		d = evaluate(p, q)
+		if d.Decision != "BLOCK" && s.endpoint != "" {
+			allowed, e := s.overlay(ctx, p, q, d)
+			if e != nil {
+				w.WriteHeader(503)
+				return
+			}
+			if !allowed {
+				d = decide(100, "OPA_DENIED")
+			}
+		}
+		if redeem {
+			if d.Decision != "APPROVAL" || id == "" {
+				d = decide(100, "INVALID_GRANT")
+			} else {
+				var found string
+				err = tx.QueryRow(ctx, `UPDATE sec_approval SET state='redeemed' WHERE tenant=$1 AND id=$2 AND binding=$3 AND state='approved' AND expires>clock_timestamp() RETURNING id`, p.Tenant, id, binding).Scan(&found)
+				if errors.Is(err, pgx.ErrNoRows) {
+					err = nil
+					d = decide(100, "INVALID_GRANT")
+				} else {
+					d.Decision = "ALLOW"
+					d.Reason = "REDEEMED"
+					d.Approval = id
+				}
+			}
+		} else if d.Decision == "APPROVAL" {
+			err = tx.QueryRow(ctx, `INSERT INTO sec_approval AS a(id,tenant,subject,execution,binding,policy,summary,state) VALUES($1,$2,$3,$4,$5,$6,$7,'pending')
+ ON CONFLICT(tenant,subject,execution) DO UPDATE SET binding=a.binding WHERE a.binding=excluded.binding AND a.state IN ('pending','approved') AND a.expires>clock_timestamp() RETURNING id`, rand.Text(), p.Tenant, p.Subject, q.Execution, binding, s.policy, map[string]string{"application": p.Application, "agent": p.Agent, "tool": q.Tool, "version": q.Version, "resource": q.Resource, "action": q.Action, "arguments_hash": digest(q.Args)}).Scan(&d.Approval)
+		}
+	default:
+		parts := strings.Split(path, "/")
+		if len(parts) != 3 || parts[0] != "approvals" {
+			w.WriteHeader(404)
+			return
+		}
+		next := map[string]string{"approve": "approved", "reject": "rejected", "cancel": "cancelled"}[parts[2]]
+		if next == "" || (!p.Reviewer && next != "cancelled") {
+			w.WriteHeader(403)
+			return
+		}
+		err = tx.QueryRow(ctx, `UPDATE sec_approval SET state=$1, expires=CASE WHEN $1='approved' THEN least(expires,clock_timestamp()+interval '60 seconds') ELSE expires END WHERE tenant=$2 AND id=$3 AND policy=$4 AND expires>clock_timestamp() AND
+ (($1='cancelled' AND subject=$5 AND state IN ('pending','approved')) OR ($1<>'cancelled' AND subject<>$5 AND state='pending')) RETURNING id`, next, p.Tenant, parts[1], s.policy, p.Subject).Scan(&d.Approval)
+		d.Decision = strings.ToUpper(next)
+		d.Reason = "REVIEW"
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		w.WriteHeader(409)
+		return
+	}
+	d.ID = rand.Text()
+	d.Policy = s.policy
+	if err != nil || record(ctx, tx, p, path, d) != nil || tx.Commit(ctx) != nil {
+		w.WriteHeader(503)
+		return
+	}
+	respond(w, d)
+}
+func record(ctx context.Context, tx pgx.Tx, p Principal, path string, d DecisionResult) error {
+	_, err := tx.Exec(ctx, `INSERT INTO sec_event(id,tenant,actor,agent,stage,result) VALUES($1,$2,$3,$4,$5,$6)`, d.ID, p.Tenant, p.Subject, p.Agent, path, d)
+	return err
+}
+func (s *Service) get(ctx context.Context, w http.ResponseWriter, p Principal, path string) {
+	var data json.RawMessage
+	var err error
+	switch {
+	case path == "policies":
+		respond(w, map[string]any{"policy_version": s.policy, "principal": p})
+		return
+	case path == "audit/events" && p.Reviewer:
+		err = s.db.QueryRow(ctx, `SELECT coalesce(json_agg(e),'[]') FROM (SELECT created,actor,agent,stage,result FROM sec_event WHERE tenant=$1 ORDER BY created DESC LIMIT 100) e`, p.Tenant).Scan(&data)
+	case strings.HasPrefix(path, "approvals/"):
+		err = s.db.QueryRow(ctx, `SELECT json_build_object('id',id,'summary',summary,'subject',subject,'expires',expires,'state',CASE WHEN expires<=clock_timestamp() AND state IN ('pending','approved') THEN 'expired' ELSE state END,'policy',policy,'binding',binding) FROM sec_approval WHERE tenant=$1 AND id=$2 AND (subject=$3 OR $4)`, p.Tenant, strings.TrimPrefix(path, "approvals/"), p.Subject, p.Reviewer).Scan(&data)
+	default:
+		w.WriteHeader(404)
+		return
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		w.WriteHeader(404)
+		return
+	}
+	if err != nil {
+		w.WriteHeader(503)
+		return
+	}
+	respond(w, data)
+}
