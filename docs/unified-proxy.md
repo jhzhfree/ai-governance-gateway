@@ -11,7 +11,7 @@
 | llm | OpenAI Chat Completions | 单条用户文本、非流式、最多 512 个输出 token |
 | mcp | JSON-RPC tools/call | 适用于已处理会话的工具适配器，字符串枚举参数，仅接收 JSON 文本结果 |
 | mcp + eac | [EAC REST 适配](business-integration.md) | 固定工作负载、审批写入与按原执行号查单 |
-| agent | A2A message/send | 每条路由使用独立 Agent 端点，返回 Message 文本，强制审批 |
+| agent | A2A message/send | 最多三个预设目标，逐次检查 Message 文本，强制审批 |
 
 不处理 MCP 初始化、长连接、Agent 异步任务、文件或多模态结果。工具适配器必须在服务端限定实际资源并核验业务权限。不要把带高权限的通用工具端点直接暴露给代理。
 
@@ -46,3 +46,7 @@ AKB 正文使用独立的 [受控知识片段检索](governed-passages.md) 路�
 ## 测试
 
 使用独立 PostgreSQL 测试库设置 TEST_DATABASE_URL，执行 `go test -race ./internal/security ./sdk/guardrails`。在仓库根目录执行 `AIGW_GO_TEST_TIMEOUT=420s bash scripts/verify.sh` 运行完整后端验证。联调使用 Go、Java 控制面、Redis、PostgreSQL、真实 mTLS 与模拟上游，覆盖三类请求、凭证隔离、审批后撤权、输出拦截、强制 DPoP 拒绝普通 API Key 和绑定到期。真实 Keycloak 发证及厂商互操作仍需单独验收。
+
+## 固定多跳委派
+
+[接入和异常处置](agent-chains.md)配套提供[路由注册表](../deploy/security/chain-registry.example.json)和[证书授权映射](../deploy/security/chain-proxy-policy.example.json)。生产环境为每个目标配置专用最小权限凭证。

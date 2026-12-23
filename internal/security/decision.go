@@ -20,11 +20,12 @@ type Principal struct {
 	Tools       []Tool `json:"tools"`
 }
 type Tool struct {
-	ID          string `json:"tool_id"`
-	Version     string `json:"tool_version"`
-	Resource    string `json:"resource"`
-	Action      string `json:"action"`
-	Environment string `json:"environment"`
+	Delegates   []string `json:"delegates,omitempty"`
+	ID          string   `json:"tool_id"`
+	Version     string   `json:"tool_version"`
+	Resource    string   `json:"resource"`
+	Action      string   `json:"action"`
+	Environment string   `json:"environment"`
 	// Keys are required and no additional arguments are accepted.
 	Arguments map[string][]string `json:"arguments"`
 	Sensitive bool                `json:"sensitive"`

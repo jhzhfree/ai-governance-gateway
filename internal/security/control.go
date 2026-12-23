@@ -46,7 +46,7 @@ func (s *Service) managed(p Principal) map[string]routeState {
 			if r, ok := s.registry.find(principal, route.Alias); ok {
 				state := routeState{Scope: r.scope(), Resource: r.Resource}
 				if r.Kind == "agent" {
-					state.Target = r.Target
+					state.Target = r.delegateTarget()
 				}
 				out[state.Scope] = state
 			}

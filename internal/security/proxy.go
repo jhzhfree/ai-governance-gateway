@@ -10,12 +10,14 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
 
 // Routes are operator-owned. Caller data never supplies a URL, model or credential.
 type Route struct {
+	Then      []AgentHop  `json:"then,omitempty"`
 	Caller    string      `json:"caller_agent_id,omitempty"`
 	AKB       *AKBBinding `json:"akb,omitempty"`
 	EAC       *EACBinding `json:"eac,omitempty"`
@@ -100,7 +102,7 @@ func (s *Service) WithRegistry(data []byte, env func(string) string) error {
 		}
 		seen[r.Alias] = true
 		r.token = env(r.TokenEnv)
-		if r.token == "" {
+		if r.token == "" || !r.prepareChain(env) {
 			return invalid
 		}
 	}
@@ -112,7 +114,11 @@ func (s *Service) WithRegistry(data []byte, env func(string) string) error {
 
 func (r Route) delegateTarget() string {
 	if r.Kind == "agent" {
-		return r.Target
+		targets := []string{r.Target}
+		for _, h := range r.Then {
+			targets = append(targets, h.Target)
+		}
+		return strings.Join(targets, " → ")
 	}
 	return ""
 }
@@ -138,6 +144,16 @@ func (s *Service) CheckProxySchema(ctx context.Context) error {
 
 func (r Route) scope() string { return "proxy:" + r.Kind + ":" + r.Alias }
 func (r Route) matches(t Tool) bool {
+	if len(r.Then) > 0 || len(t.Delegates) > 0 {
+		if r.Kind != "agent" || len(t.Delegates) != 1+len(r.Then) || t.Delegates[0] != r.Target {
+			return false
+		}
+		for i, h := range r.Then {
+			if t.Delegates[i+1] != h.Target {
+				return false
+			}
+		}
+	}
 	return r.scope() == t.ID && r.Version == t.Version && r.Resource == t.Resource && r.Action == t.Action
 }
 func (g *Registry) find(p Principal, alias string) (Route, bool) {
@@ -276,55 +292,84 @@ func (g *Registry) send(ctx context.Context, r Route, q Request, id string) (str
 
 // A committed dispatch is never retried automatically, even on timeout.
 func (s *Service) forward(w http.ResponseWriter, ctx context.Context, p Principal, r Route, q Request, d DecisionResult, revision int64) {
-	var text string
-	var ok bool
-	event := decide(0, "DELIVERED")
-	if r.AKB != nil {
-		text, event, ok = s.retrieve(ctx, p, r, q)
-	} else {
-		text, ok = s.registry.send(ctx, r, q, d.ID)
-		if !ok {
-			event = decide(100, "UPSTREAM_OUTCOME_UNKNOWN")
-		} else if reason := detect(text, true); reason != "" {
-			event = decide(100, reason)
+	for step := 0; ; step++ {
+		id := d.ID
+		stage := r.scope() + "/result"
+		last := step == len(r.Then)
+		if !last {
+			id += "-hop-" + strconv.Itoa(step+1)
+			stage = r.scope() + "/handoff/" + strconv.Itoa(step+1) + "/" + r.Target
 		}
+		var text string
+		var ok bool
+		event := decide(0, "DELIVERED")
+		if r.AKB != nil {
+			text, event, ok = s.retrieve(ctx, p, r, q)
+		} else {
+			text, ok = s.registry.send(ctx, r, q, id)
+			if !ok {
+				event = decide(100, "UPSTREAM_OUTCOME_UNKNOWN")
+			} else if reason := detect(text, true); reason != "" {
+				event = decide(100, reason)
+			}
+		}
+		if !last && event.Decision == "ALLOW" {
+			if len(text) > r.Then[step].MaxBytes {
+				event = decide(100, "HANDOFF_TOO_LARGE")
+			} else {
+				event.Reason = "HANDOFF_AUTHORIZED"
+			}
+		}
+		event.ID = id + "-result"
+		event.Policy = d.Policy
+		event, committed := s.commitResult(ctx, p, r, stage, event, revision)
+		if !committed {
+			w.WriteHeader(503)
+			return
+		}
+		if !ok {
+			w.WriteHeader(502)
+			return
+		}
+		if event.Decision != "ALLOW" {
+			respond(w, event)
+			return
+		}
+		if !last {
+			h := r.Then[step]
+			r.Target, r.Endpoint, r.token = h.Target, h.Endpoint, h.token
+			q = Request{Text: text}
+			continue
+		}
+		respond(w, struct {
+			DecisionResult
+			Output string `json:"output"`
+		}{d, text})
+		return
 	}
-	event.ID = d.ID + "-result"
-	event.Policy = d.Policy
+}
+
+// Commit the release decision before delivering text to the next agent or caller.
+func (s *Service) commitResult(ctx context.Context, p Principal, r Route, stage string, event DecisionResult, revision int64) (DecisionResult, bool) {
 	auditCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
 	tx, err := s.db.Begin(auditCtx)
 	if err != nil {
-		w.WriteHeader(503)
-		return
+		return event, false
 	}
 	defer tx.Rollback(auditCtx)
 	state, err := routeLock(auditCtx, tx, p, r.scope())
 	if err != nil {
-		w.WriteHeader(503)
-		return
+		return event, false
 	}
-	if ok && event.Decision == "ALLOW" && (state.Paused || state.Revision != revision) {
+	if event.Decision == "ALLOW" && (state.Paused || state.Revision != revision) {
 		event.Decision = "BLOCK"
 		event.Reason = "ROUTE_CHANGED"
 		event.Level = "CRITICAL"
 		event.Score = 100
-		text = ""
 	}
-	if record(auditCtx, tx, p, r.scope()+"/result", event) != nil || tx.Commit(auditCtx) != nil {
-		w.WriteHeader(503)
-		return
+	if record(auditCtx, tx, p, stage, event) != nil || tx.Commit(auditCtx) != nil {
+		return event, false
 	}
-	if !ok {
-		w.WriteHeader(502)
-		return
-	}
-	if event.Decision != "ALLOW" {
-		respond(w, event)
-		return
-	}
-	respond(w, struct {
-		DecisionResult
-		Output string `json:"output"`
-	}{d, text})
+	return event, true
 }

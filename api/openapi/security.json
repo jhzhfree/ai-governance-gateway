@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Agent Security",
-    "version": "0.5.0"
+    "version": "0.6.0"
   },
   "servers": [
     {
@@ -675,7 +675,7 @@
           }
         ],
         "summary": "Invoke a registered model, MCP tool or agent",
-        "description": "Agent and AKB routes require DPoP. Agent delegation requires the registered caller and approval. ROUTE_PAUSED prevents dispatch. ROUTE_CHANGED withholds an in-flight result and does not cancel the upstream operation."
+        "description": "Agent and AKB routes require DPoP. Agent delegation requires the registered caller and approval. A fixed chain of up to three targets returns only final text. HANDOFF_TOO_LARGE stops the chain before the next target. ROUTE_PAUSED prevents dispatch. ROUTE_CHANGED withholds an in-flight result and does not cancel the upstream operation."
       }
     },
     "/proxy/routes": {
