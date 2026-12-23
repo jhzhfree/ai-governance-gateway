@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Agent Security",
-    "version": "0.3.0"
+    "version": "0.4.0"
   },
   "servers": [
     {
@@ -701,6 +701,62 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/audit/receipts": {
+      "get": {
+        "summary": "Reviewer only. Latest stored receipts for the certificate tenant, no upstream calls.",
+        "responses": {
+          "200": {
+            "description": "Last 100 updates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "maxItems": 100,
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "subject",
+                      "execution_id",
+                      "decision_id",
+                      "business_status",
+                      "changed_at",
+                      "invocation_id"
+                    ],
+                    "properties": {
+                      "subject": {
+                        "type": "string"
+                      },
+                      "execution_id": {
+                        "type": "string"
+                      },
+                      "decision_id": {
+                        "type": "string"
+                      },
+                      "business_status": {
+                        "type": "string"
+                      },
+                      "changed_at": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "invocation_id": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not a reviewer"
           }
         }
       }

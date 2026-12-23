@@ -277,6 +277,11 @@ func (s *Service) get(ctx context.Context, w http.ResponseWriter, p Principal, p
 	case path == "policies":
 		respond(w, map[string]any{"policy_version": s.policy, "principal": p})
 		return
+	case path == "audit/receipts" && p.Reviewer:
+		err = s.db.QueryRow(ctx, `SELECT coalesce(json_agg(r ORDER BY changed_at DESC, decision_id),'[]') FROM (
+ SELECT d.subject,d.execution AS execution_id,d.decision_id,b.business_status,b.upstream_id AS invocation_id,b.changed_at
+ FROM sec_dispatch d JOIN sec_business_receipt b USING(decision_id)
+ WHERE d.tenant=$1 ORDER BY b.changed_at DESC,d.decision_id LIMIT 100) r`, p.Tenant).Scan(&data)
 	case path == "audit/events" && p.Reviewer:
 		err = s.db.QueryRow(ctx, `SELECT coalesce(json_agg(e),'[]') FROM (SELECT created,actor,agent,stage,result FROM sec_event WHERE tenant=$1 ORDER BY created DESC LIMIT 100) e`, p.Tenant).Scan(&data)
 	case strings.HasPrefix(path, "approvals/"):

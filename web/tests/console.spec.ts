@@ -214,6 +214,7 @@ test('mainland catalog authorizes three suppliers and preserves CNY accounting',
   await expect(page.getByRole('heading', { name: '项目概览.' })).toBeVisible();
   await page.getByRole('button', { name: /新建组织/ }).click();
   await page.getByLabel('组织名称', { exact: true }).fill('大陆供应商验收');
+  await page.getByLabel('预算周期', { exact: true }).fill('2026-11');
   await page.getByLabel('预算单位', { exact: true }).selectOption('CNY_MICRO');
   await expect(page.getByLabel('预算上限', { exact: true })).toHaveValue('1000000');
   await page.getByRole('button', { name: '确认创建', exact: true }).click();
@@ -347,6 +348,7 @@ test('normalized bill import, duplicate detection and rejection preserve budget'
   await page.getByRole('link', { name: /使用组织账号登录/ }).click();
   await page.getByRole('button', { name: /新建组织/ }).click();
   await page.getByLabel('组织名称', { exact: true }).fill('账单核对团队');
+  await page.getByLabel('预算周期', { exact: true }).fill('2026-11');
   await page.getByLabel('预算单位', { exact: true }).selectOption('CNY_MICRO');
   await page.getByRole('button', { name: '确认创建', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: '组织已创建' })).toBeVisible();

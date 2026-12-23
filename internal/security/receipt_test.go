@@ -213,3 +213,30 @@ func TestReceiptMigrationReadiness(t *testing.T) {
 		t.Fatal(id, err)
 	}
 }
+
+func TestReceiptAuditScope(t *testing.T) {
+	db := testutil.EmptyDatabase(t)
+	if err := Install(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	_, err := db.Exec(t.Context(), `INSERT INTO sec_dispatch(tenant,subject,execution,decision_id) VALUES('one','alice','job','d1'),('two','bob','other','d2');
+ INSERT INTO sec_business_receipt(decision_id,owner_binding) VALUES('d1','private'),('d2','private')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := Service{db: db}
+	for _, reviewer := range []bool{true, false} {
+		w := httptest.NewRecorder()
+		s.get(t.Context(), w, Principal{Tenant: "one", Reviewer: reviewer}, "audit/receipts")
+		if !reviewer {
+			if w.Code != 404 {
+				t.Fatal(w.Code)
+			}
+			continue
+		}
+		var rows []map[string]any
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &rows) != nil || len(rows) != 1 || rows[0]["execution_id"] != "job" || strings.Contains(w.Body.String(), "private") {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+}
