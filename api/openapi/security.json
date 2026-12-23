@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Agent Security",
-    "version": "0.4.0"
+    "version": "0.5.0"
   },
   "servers": [
     {
@@ -649,6 +649,9 @@
           },
           "404": {
             "description": "No matching execution for this identity and route"
+          },
+          "401": {
+            "description": "Missing or unsupported credential or proof"
           }
         },
         "requestBody": {
@@ -671,7 +674,8 @@
             "agentDPoP": []
           }
         ],
-        "summary": "Invoke a registered model, MCP tool or agent"
+        "summary": "Invoke a registered model, MCP tool or agent",
+        "description": "Agent and AKB routes require DPoP. Agent delegation requires the registered caller and approval. ROUTE_PAUSED prevents dispatch. ROUTE_CHANGED withholds an in-flight result and does not cancel the upstream operation."
       }
     },
     "/proxy/routes": {
@@ -757,6 +761,85 @@
           },
           "404": {
             "description": "Not a reviewer"
+          }
+        }
+      }
+    },
+    "/proxy/controls": {
+      "get": {
+        "summary": "List routes managed in the current tenant",
+        "responses": {
+          "200": {
+            "description": "Current state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RouteList"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires reviewer and route_admin with registry"
+          },
+          "503": {
+            "description": "Control storage unavailable"
+          }
+        }
+      },
+      "post": {
+        "summary": "Pause or resume one registered route",
+        "parameters": [
+          {
+            "name": "X-Security-Request",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RouteChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RouteState"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires reviewer and route_admin with registry"
+          },
+          "503": {
+            "description": "Control storage unavailable"
+          },
+          "400": {
+            "description": "Invalid change"
+          },
+          "404": {
+            "description": "Unknown route"
+          },
+          "409": {
+            "description": "Stale revision, policy mismatch or unchanged state"
+          },
+          "415": {
+            "description": "Expected application/json and X-Security-Request header set to 1"
           }
         }
       }
@@ -989,6 +1072,91 @@
             }
           }
         }
+      },
+      "RouteChange": {
+        "type": "object",
+        "required": [
+          "scope",
+          "revision",
+          "paused",
+          "policy_version"
+        ],
+        "properties": {
+          "scope": {
+            "type": "string",
+            "minLength": 1
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "paused": {
+            "type": "boolean"
+          },
+          "policy_version": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "RouteState": {
+        "type": "object",
+        "required": [
+          "scope",
+          "revision",
+          "paused",
+          "resource"
+        ],
+        "properties": {
+          "scope": {
+            "type": "string",
+            "minLength": 1
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "paused": {
+            "type": "boolean"
+          },
+          "resource": {
+            "type": "string",
+            "minLength": 1
+          },
+          "delegate": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "RouteList": {
+        "type": "object",
+        "required": [
+          "application_id",
+          "policy_version",
+          "routes"
+        ],
+        "properties": {
+          "application_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "policy_version": {
+            "type": "string",
+            "minLength": 1
+          },
+          "routes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RouteState"
+            }
+          }
+        },
+        "additionalProperties": false
       }
     }
   }

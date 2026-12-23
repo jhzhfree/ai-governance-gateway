@@ -20,7 +20,7 @@ dialog{border:1px solid #cad7df;border-radius:14px;width:min(92%,540px);padding:
 </style>
 <header><div><svg viewBox="0 0 32 34" fill="none" stroke="#52dec7" stroke-width="2.6"><path d="M16 2L29 7V16Q29 25 16 32Q3 25 3 16V7Z"/><path d="M9 16l5 5 9-10"/></svg><b>AI 安全护栏</b><span id="identity">正在验证身份</span></div></header>
 <main><h1>Agent 行为治理</h1><p id="version"></p>
-<nav><button class="active" data-page="lab">安全检测</button><button data-page="policy">授权范围</button><button data-page="events" hidden>审批与审计</button><button data-page="ledger" hidden>业务回执</button></nav>
+<nav><button class="active" data-page="lab">安全检测</button><button data-page="policy">授权范围</button><button data-page="events" hidden>审批与审计</button><button data-page="ledger" hidden>业务回执</button><button data-page="controls" hidden>路由管控</button></nav>
 <section id="lab"><div class="grid"><article><h2>检测内容</h2>
 <div class="row"><select aria-label="检测阶段" id="stage"><option value="detect/input">模型输入</option><option value="detect/output">模型输出</option><option value="rag/check">知识片段</option><option value="mcp/check-result">工具返回</option></select>
 <button id="sample">填入注入样例</button></div>
@@ -36,6 +36,11 @@ dialog{border:1px solid #cad7df;border-radius:14px;width:min(92%,540px);padding:
 <b id="counts" aria-live="polite"></b>
 <table><thead><tr><th>更新时间</th><th>主体</th><th>执行号</th><th>业务状态</th><th>决策号</th><th>EAC 调用号</th></tr></thead><tbody id="receipts"></tbody></table>
 </article></section>
+<section id="controls" hidden><article>
+<div class="row"><h2>路由管控</h2><button id="reloadRoutes">刷新</button></div>
+<p id="routeApp"></p><p>停用和恢复都会使旧审批失效。已派发的业务操作仍需查单核对。</p>
+<table><thead><tr><th>作用域</th><th>资源</th><th>委派目标</th><th>版本</th><th>状态</th><th>操作</th></tr></thead><tbody id="routeRows"></tbody></table>
+</article></section>
 <p role="alert" id="notice"></p>
 <dialog id="review"><h2>审批详情</h2><pre id="summary"></pre><div class="row"><button class="primary" id="approve">批准 60 秒内执行</button><button id="reject">拒绝</button><button id="close">关闭</button></div></dialog>
 </main>
@@ -48,10 +53,34 @@ async function api(path,data){
  return res.json()
 }
 window.onunhandledrejection=e=>{$('notice').textContent=e.reason.message}
+async function loadControls(){
+ const rows=$('routeRows')
+ rows.replaceChildren()
+ const cfg=await api('proxy/controls')
+ $('routeApp').textContent='受管应用 '+cfg.application_id+' · 策略 '+cfg.policy_version.slice(0,15)
+ rows.replaceChildren()
+ for(const r of cfg.routes){
+  const row=rows.insertRow()
+  for(const value of [r.scope,r.resource,r.delegate||'—',r.revision,r.paused?'已停用':'启用中'])row.insertCell().textContent=value
+  const button=document.createElement('button')
+  button.textContent=r.paused?'恢复':'停用'
+  button.onclick=async()=>{
+   if(!confirm('确认'+button.textContent+' '+cfg.application_id+' / '+r.scope+'？旧审批将失效。'))return
+   button.disabled=true
+   try{
+    await api('proxy/controls',{scope:r.scope,revision:r.revision,paused:!r.paused,policy_version:cfg.policy_version})
+    await loadControls()
+   }catch(e){$('notice').textContent=e.message+' 请刷新后核对状态。'}
+  }
+  row.insertCell().append(button)
+ }
+}
+$('reloadRoutes').onclick=loadControls
 async function load(){
  const cfg=await api('policies'),p=cfg.principal
  $('identity').textContent=p.tenant_id+'  /  '+p.subject
  $('version').textContent='应用 '+p.application_id+'  ·  策略版本 '+cfg.policy_version.slice(0,15)+'  ·  双向 TLS'
+ document.querySelector('[data-page=controls]').hidden=!(p.route_admin&&p.reviewer&&cfg.has_registry)
  $('rules').textContent=JSON.stringify(p,null,2)
  document.querySelector('[data-page=ledger]').hidden=!p.reviewer
  document.querySelector('[data-page=events]').hidden=!p.reviewer
@@ -59,6 +88,7 @@ async function load(){
 for(const button of document.querySelectorAll('nav button'))button.onclick=()=>{
  document.querySelectorAll('section').forEach(s=>s.hidden=s.id!==button.dataset.page)
  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b===button))
+ if(button.dataset.page==='controls')loadControls()
  if(button.dataset.page==='ledger')ledger()
  if(button.dataset.page==='events')refresh()
 }

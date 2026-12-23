@@ -19,6 +19,8 @@ AKB 正文使用独立的 [受控知识片段检索](governed-passages.md) 路�
 
 ## 接入步骤
 
+启用代理前必须执行迁移 004。Agent 路由需设置 caller_agent_id 并使用 DPoP。停用、审批失效及升级步骤见[路由管控](route-controls.md)。
+
 1. 在 Agent IAM 运行 V2 迁移，参照[接入手册](https://github.com/jhzhfree/agent-iam/blob/feat/agent-guardrails-v1/docs/zh-CN/gateway-access.md)配置应用、代理范围和凭证。应用资源、registry 的 audience、DPoP 的 htu 均须匹配对外 POST /api/v1/security/proxy 的完整 URL。
 2. 配置 AIGW_DATABASE_URL 并执行 `go run ./cmd/guardrails migrate`。002 增加执行号唯一约束。按[基础部署](guardrails.md)提供 SEC_CERT、SEC_KEY、SEC_CLIENT_CA 及 SEC_LISTEN。显式设置 SEC_REGISTRY 为[路由文件](../deploy/security/registry.example.json)的路径，SEC_POLICY 为[证书授权映射](../deploy/security/proxy-policy.example.json)的路径。未设置 SEC_REGISTRY 时不开启此功能。当前每个实例只有一个 IAM 应用，按租户隔离部署。
 3. 替换示例中的测试 UUID、域名、URI SAN、端点和资源。工具标识为 proxy:类型:别名，资源、版本、操作需同时匹配。LLM 与 Agent 不接收工具参数。MCP 仅接收列出的必填枚举。将应用校验密钥注入 SEC_IAM_SECRET，为每个后端独立设置 SEC_UPSTREAM_ 开头的凭证变量。示例共用的测试凭证仅供回环模拟。正式部署启用 HTTPS、独立上游凭证与出口限制。客户端不能指定上游、认证头、价格或模型。

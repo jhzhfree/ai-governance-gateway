@@ -11,6 +11,7 @@ import (
 )
 
 type Principal struct {
+	RouteAdmin  bool   `json:"route_admin,omitempty"`
 	Tenant      string `json:"tenant_id"`
 	Subject     string `json:"subject"`
 	Application string `json:"application_id"`
@@ -61,7 +62,12 @@ var detectors = []struct {
 }
 
 // Detect returns a reason code only. Never put matched content into diagnostics.
-func Detect(s string) string {
+func Detect(s string) string { return detect(s, false) }
+
+var outputKey = regexp.MustCompile(`(?i)\b(?:agk_|eac_)[a-z0-9_-]{16,}`)
+var email = regexp.MustCompile(`(?i)[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}`)
+
+func detect(s string, output bool) string {
 	s = strings.Map(func(r rune) rune {
 		if unicode.Is(unicode.Cf, r) {
 			return -1
@@ -71,6 +77,14 @@ func Detect(s string) string {
 		}
 		return r
 	}, s)
+	if output {
+		if outputKey.MatchString(s) {
+			return "SECRET"
+		}
+		if email.MatchString(s) {
+			return "PII"
+		}
+	}
 	for _, d := range detectors {
 		if d.pattern.MatchString(s) {
 			return d.code

@@ -85,6 +85,10 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	path := strings.TrimPrefix(r.URL.Path, base)
+	if path == "proxy/controls" && r.Method == "GET" {
+		s.controls(ctx, w, r, p)
+		return
+	}
 	if r.Method == "GET" {
 		s.get(ctx, w, p, path)
 		return
@@ -96,6 +100,10 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Custom header prevents cross-origin form submissions with browser mTLS.
 	if r.Header.Get("Content-Type") != "application/json" || r.Header.Get("X-Security-Request") != "1" {
 		w.WriteHeader(415)
+		return
+	}
+	if path == "proxy/controls" {
+		s.controls(ctx, w, r, p)
 		return
 	}
 	var q Request
@@ -152,6 +160,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(ctx)
+	var state routeState
 	d := decide(0, "CLEAN")
 	switch path {
 	case "detect/input", "detect/output", "mcp/check-result", "rag/check":
@@ -159,7 +168,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(400)
 			return
 		}
-		if code := Detect(q.Text); code != "" {
+		if code := detect(q.Text, path != "detect/input"); code != "" {
 			d = decide(100, code)
 		}
 	case "proxy", "agent/authorize-action", "mcp/authorize", "approvals", "execution-grants/redeem":
@@ -170,7 +179,22 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		redeem := path == "execution-grants/redeem" || (path == "proxy" && q.Approval != "")
 		id := q.Approval
 		q.Approval = ""
-		binding := digest([]any{p, q, s.policy, access})
+		if path == "proxy" {
+			state, err = routeLock(ctx, tx, p, route.scope())
+			if err != nil {
+				w.WriteHeader(503)
+				return
+			}
+			if state.Paused {
+				d = decide(100, "ROUTE_PAUSED")
+				break
+			}
+		}
+		fields := []any{p, q, s.policy, access}
+		if path == "proxy" {
+			fields = append(fields, state.Revision)
+		}
+		binding := digest(fields)
 		d = evaluate(p, q)
 		if code := Detect(q.Text); code != "" {
 			d = decide(100, code)
@@ -202,7 +226,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		} else if d.Decision == "APPROVAL" {
 			err = tx.QueryRow(ctx, `INSERT INTO sec_approval AS a(id,tenant,subject,execution,binding,policy,summary,state) VALUES($1,$2,$3,$4,$5,$6,$7,'pending')
- ON CONFLICT(tenant,subject,execution) DO UPDATE SET binding=a.binding WHERE a.binding=excluded.binding AND a.state IN ('pending','approved') AND a.expires>clock_timestamp() RETURNING id`, rand.Text(), p.Tenant, p.Subject, q.Execution, binding, s.policy, map[string]string{"application": p.Application, "agent": p.Agent, "tool": q.Tool, "version": q.Version, "resource": q.Resource, "action": q.Action, "arguments_hash": digest([]any{q.Args, q.Text})}).Scan(&d.Approval)
+ ON CONFLICT(tenant,subject,execution) DO UPDATE SET binding=a.binding WHERE a.binding=excluded.binding AND a.state IN ('pending','approved') AND a.expires>clock_timestamp() RETURNING id`, rand.Text(), p.Tenant, p.Subject, q.Execution, binding, s.policy, map[string]any{"application": p.Application, "agent": p.Agent, "tool": q.Tool, "version": q.Version, "resource": q.Resource, "action": q.Action, "delegate": route.delegateTarget(), "route_revision": state.Revision, "arguments_hash": digest([]any{q.Args, q.Text})}).Scan(&d.Approval)
 		}
 	default:
 		parts := strings.Split(path, "/")
@@ -253,7 +277,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.exchangeReceipt(w, r.Context(), p, route, q, d.ID)
 			return
 		}
-		s.forward(w, r.Context(), p, route, q, d)
+		s.forward(w, r.Context(), p, route, q, d, state.Revision)
 		return
 	}
 	respond(w, d)
@@ -276,7 +300,7 @@ func (s *Service) get(ctx context.Context, w http.ResponseWriter, p Principal, p
 		respond(w, catalog)
 		return
 	case path == "policies":
-		respond(w, map[string]any{"policy_version": s.policy, "principal": p})
+		respond(w, map[string]any{"policy_version": s.policy, "principal": p, "has_registry": s.registry != nil})
 		return
 	case path == "audit/receipts" && p.Reviewer:
 		err = s.db.QueryRow(ctx, `SELECT coalesce(json_agg(r ORDER BY changed_at DESC, decision_id),'[]') FROM (

@@ -17,7 +17,7 @@ var dispatchSchema string
 
 // Install is only invoked by the explicit migrate command.
 func Install(ctx context.Context, pool *pgxpool.Pool) error {
-	_, err := pool.Exec(ctx, schema+"\n"+dispatchSchema+"\n"+guardrails.BusinessReceipts)
+	_, err := pool.Exec(ctx, schema+"\n"+dispatchSchema+"\n"+guardrails.BusinessReceipts+"\n"+guardrails.RouteControls)
 	return err
 }
 
@@ -26,14 +26,14 @@ type ModelGuard struct{ Pool *pgxpool.Pool }
 
 func (g *ModelGuard) Check(ctx context.Context, tenant, project, requestID, stage string, parts ...string) (bool, error) {
 	d := decide(0, "CLEAN")
-	for _, s := range append(parts, strings.Join(parts, "")) {
-		if reason := Detect(s); reason != "" {
+	for _, s := range append(parts[:len(parts):len(parts)], strings.Join(parts, "")) {
+		if reason := detect(s, stage == "output"); reason != "" {
 			d = decide(100, reason)
 			break
 		}
 	}
 	d.ID = rand.Text()
-	d.Policy = "model-rules-v1"
+	d.Policy = "model-rules-v2"
 	tx, err := g.Pool.Begin(ctx)
 	if err != nil {
 		return false, err

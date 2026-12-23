@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/jhzhfree/ai-governance-gateway/internal/database/migrations/guardrails"
 	"github.com/jhzhfree/ai-governance-gateway/internal/testutil"
 )
 
@@ -152,6 +153,13 @@ func TestApprovedTicketRecovery(t *testing.T) {
 	if call("worker", "proxy", q, 200)["decision"] != "BLOCK" {
 		t.Fatal("approval replay")
 	}
+	// During an incident, stop new writes while preserving authenticated reconciliation.
+	if tag, err := db.Exec(t.Context(), "UPDATE sec_route_control SET paused=true,revision=revision+1 WHERE scope='proxy:mcp:ticket'"); err != nil || tag.RowsAffected() != 1 {
+		t.Fatal(tag, err)
+	}
+	if call("worker", "proxy", Request{Tool: q.Tool, Execution: "job-02", Args: q.Args}, 200)["reason"] != "ROUTE_PAUSED" {
+		t.Fatal("pause ignored")
+	}
 	call("other", "proxy", check, 403)
 	revoked.Store(true)
 	call("worker", "proxy", check, 403)
@@ -190,6 +198,12 @@ func TestReceiptMigrationReadiness(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := Service{db: db, registry: &Registry{Routes: []Route{{}}}}
+	if s.CheckProxySchema(ctx) == nil {
+		t.Fatal("missing controls accepted")
+	}
+	if _, err := db.Exec(ctx, guardrails.RouteControls); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.CheckProxySchema(ctx); err != nil {
 		t.Fatal(err)
 	}

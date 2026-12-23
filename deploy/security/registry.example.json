@@ -31,7 +31,8 @@
       "version": "1",
       "resource": "research",
       "action": "write",
-      "token_env": "SEC_UPSTREAM_LAB"
+      "token_env": "SEC_UPSTREAM_LAB",
+      "caller_agent_id": "11111111-1111-1111-1111-111111111111"
     }
   ]
 }

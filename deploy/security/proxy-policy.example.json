@@ -39,6 +39,7 @@
     "tenant_id": "demo",
     "application_id": "console",
     "subject": "reviewer",
-    "reviewer": true
+    "reviewer": true,
+    "route_admin": true
   }
 }

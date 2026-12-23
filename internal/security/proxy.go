@@ -16,6 +16,7 @@ import (
 
 // Routes are operator-owned. Caller data never supplies a URL, model or credential.
 type Route struct {
+	Caller    string      `json:"caller_agent_id,omitempty"`
 	AKB       *AKBBinding `json:"akb,omitempty"`
 	EAC       *EACBinding `json:"eac,omitempty"`
 	Kind      string      `json:"kind"`
@@ -78,13 +79,16 @@ func (s *Service) WithRegistry(data []byte, env func(string) string) error {
 		if r.EAC != nil && (!r.validEAC() || !r.loadDevice(env(r.TokenEnv+"_DPOP_SEED"))) {
 			return invalid
 		}
+		if r.Kind != "agent" && r.Caller != "" {
+			return invalid
+		}
 		switch r.Kind {
 		case "llm":
 			if r.Action != "read" {
 				return invalid
 			}
 		case "agent":
-			if r.Action != "write" {
+			if r.Action != "write" || r.Caller == "" || r.Caller == r.Target {
 				return invalid
 			}
 		case "mcp":
@@ -106,10 +110,20 @@ func (s *Service) WithRegistry(data []byte, env func(string) string) error {
 	return nil
 }
 
-// CheckProxySchema is read-only. Existing non-EAC registries can run on v2.
+func (r Route) delegateTarget() string {
+	if r.Kind == "agent" {
+		return r.Target
+	}
+	return ""
+}
+
+// CheckProxySchema is read-only. All registries require the route control ledger.
 func (s *Service) CheckProxySchema(ctx context.Context) error {
 	if s.registry == nil {
 		return nil
+	}
+	if _, err := s.db.Exec(ctx, "SELECT tenant,application,scope,paused,revision,changed_at FROM sec_route_control LIMIT 0"); err != nil {
+		return err
 	}
 	query := "SELECT decision_id FROM sec_dispatch LIMIT 0"
 	for _, route := range s.registry.Routes {
@@ -129,7 +143,7 @@ func (r Route) matches(t Tool) bool {
 func (g *Registry) find(p Principal, alias string) (Route, bool) {
 	if g != nil && !p.Reviewer && p.Application == g.Application {
 		for _, r := range g.Routes {
-			if r.Alias == alias && (r.AKB == nil || r.AKB.matches(p)) && (r.EAC == nil || r.EAC.matches(p)) {
+			if r.Alias == alias && (r.Kind != "agent" || r.Caller == p.Agent) && (r.AKB == nil || r.AKB.matches(p)) && (r.EAC == nil || r.EAC.matches(p)) {
 				for _, t := range p.Tools {
 					if r.matches(t) {
 						return r, true
@@ -144,7 +158,7 @@ func (g *Registry) find(p Principal, alias string) (Route, bool) {
 func (g *Registry) verify(ctx context.Context, in *http.Request, p Principal, r Route) (entitlement, int) {
 	scheme, token, ok := strings.Cut(in.Header.Get("Authorization"), " ")
 	proof := in.Header.Get("DPoP")
-	if r.AKB != nil && (scheme != "DPoP" || len(in.Header.Values("DPoP")) != 1) {
+	if (r.AKB != nil || r.Kind == "agent") && (scheme != "DPoP" || len(in.Header.Values("DPoP")) != 1) {
 		return entitlement{}, http.StatusUnauthorized
 	}
 	if !ok || token == "" || len(in.Header.Values("Authorization")) != 1 || !(scheme == "Bearer" && strings.HasPrefix(token, "agk_") || scheme == "DPoP" && proof != "") {
@@ -261,7 +275,7 @@ func (g *Registry) send(ctx context.Context, r Route, q Request, id string) (str
 }
 
 // A committed dispatch is never retried automatically, even on timeout.
-func (s *Service) forward(w http.ResponseWriter, ctx context.Context, p Principal, r Route, q Request, d DecisionResult) {
+func (s *Service) forward(w http.ResponseWriter, ctx context.Context, p Principal, r Route, q Request, d DecisionResult, revision int64) {
 	var text string
 	var ok bool
 	event := decide(0, "DELIVERED")
@@ -271,7 +285,7 @@ func (s *Service) forward(w http.ResponseWriter, ctx context.Context, p Principa
 		text, ok = s.registry.send(ctx, r, q, d.ID)
 		if !ok {
 			event = decide(100, "UPSTREAM_OUTCOME_UNKNOWN")
-		} else if reason := Detect(text); reason != "" {
+		} else if reason := detect(text, true); reason != "" {
 			event = decide(100, reason)
 		}
 	}
@@ -285,6 +299,18 @@ func (s *Service) forward(w http.ResponseWriter, ctx context.Context, p Principa
 		return
 	}
 	defer tx.Rollback(auditCtx)
+	state, err := routeLock(auditCtx, tx, p, r.scope())
+	if err != nil {
+		w.WriteHeader(503)
+		return
+	}
+	if ok && event.Decision == "ALLOW" && (state.Paused || state.Revision != revision) {
+		event.Decision = "BLOCK"
+		event.Reason = "ROUTE_CHANGED"
+		event.Level = "CRITICAL"
+		event.Score = 100
+		text = ""
+	}
 	if record(auditCtx, tx, p, r.scope()+"/result", event) != nil || tx.Commit(auditCtx) != nil {
 		w.WriteHeader(503)
 		return
