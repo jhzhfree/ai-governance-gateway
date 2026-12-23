@@ -50,6 +50,14 @@ func main() {
 			log.Fatal(err)
 		}
 	}
+	if os.Getenv("SEC_REGISTRY") != "" {
+		if err := service.WithRegistry(read("SEC_REGISTRY"), os.Getenv); err != nil {
+			log.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, "SELECT decision_id FROM sec_dispatch LIMIT 0"); err != nil {
+			log.Fatal("proxy migration required")
+		}
+	}
 	roots := x509.NewCertPool()
 	if !roots.AppendCertsFromPEM(read("SEC_CLIENT_CA")) {
 		log.Fatal("invalid client CA")
@@ -58,6 +66,6 @@ func main() {
 	if addr == "" {
 		addr = "127.0.0.1:8443"
 	}
-	srv := http.Server{Addr: addr, Handler: service, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 16384, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: roots}}
+	srv := http.Server{Addr: addr, Handler: service, ReadTimeout: 10 * time.Second, WriteTimeout: 40 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 16384, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: roots}}
 	log.Fatal(srv.ListenAndServeTLS(os.Getenv("SEC_CERT"), os.Getenv("SEC_KEY")))
 }

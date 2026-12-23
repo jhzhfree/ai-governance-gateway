@@ -11,9 +11,12 @@ import (
 //go:embed 001.sql
 var schema string
 
+//go:embed 002.sql
+var dispatchSchema string
+
 // Install is only invoked by the explicit migrate command.
 func Install(ctx context.Context, pool *pgxpool.Pool) error {
-	_, err := pool.Exec(ctx, schema)
+	_, err := pool.Exec(ctx, schema+"\n"+dispatchSchema)
 	return err
 }
 

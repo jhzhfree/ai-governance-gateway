@@ -1,0 +1,37 @@
+{
+  "verify_url": "http://127.0.0.1:8081/api/v1/verify",
+  "app_id": "22222222-2222-2222-2222-222222222222",
+  "audience": "https://127.0.0.1:18443/api/v1/security/proxy",
+  "routes": [
+    {
+      "kind": "llm",
+      "alias": "chat",
+      "endpoint": "http://127.0.0.1:18889/llm",
+      "target": "fixture",
+      "version": "1",
+      "resource": "chat",
+      "action": "read",
+      "token_env": "SEC_UPSTREAM_LAB"
+    },
+    {
+      "kind": "mcp",
+      "alias": "search",
+      "endpoint": "http://127.0.0.1:18889/mcp",
+      "target": "searchDocs",
+      "version": "1",
+      "resource": "search",
+      "action": "read",
+      "token_env": "SEC_UPSTREAM_LAB"
+    },
+    {
+      "kind": "agent",
+      "alias": "research",
+      "endpoint": "http://127.0.0.1:18889/agent",
+      "target": "research",
+      "version": "1",
+      "resource": "research",
+      "action": "write",
+      "token_env": "SEC_UPSTREAM_LAB"
+    }
+  ]
+}

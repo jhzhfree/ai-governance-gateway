@@ -1,0 +1,265 @@
+package security
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// Routes are operator-owned. Caller data never supplies a URL, model or credential.
+type Route struct {
+	Kind     string `json:"kind"`
+	Alias    string `json:"alias"`
+	Endpoint string `json:"endpoint"`
+	Target   string `json:"target"`
+	Version  string `json:"version"`
+	Resource string `json:"resource"`
+	Action   string `json:"action"`
+	TokenEnv string `json:"token_env"`
+	token    string
+}
+type Registry struct {
+	VerifyURL   string  `json:"verify_url"`
+	Application string  `json:"app_id"`
+	Audience    string  `json:"audience"`
+	Routes      []Route `json:"routes"`
+	secret      string
+	client      *http.Client
+}
+type entitlement struct {
+	Active      bool   `json:"active"`
+	Agent       string `json:"agent_id"`
+	Subject     string `json:"local_subject"`
+	Application string `json:"app_id"`
+	Scope       string `json:"gateway_scope"`
+	Revision    int64  `json:"revision"`
+	Epoch       string `json:"binding_epoch"`
+	Credential  string `json:"credential_id"`
+	Method      string `json:"auth_method"`
+}
+
+var aliasRE = regexp.MustCompile("^[a-z][a-z0-9_-]{0,62}$")
+
+func safeEndpoint(raw string) bool {
+	u, e := url.Parse(raw)
+	return e == nil && u.Hostname() != "" && u.User == nil && u.RawQuery == "" && u.Fragment == "" && (u.Scheme == "https" || u.Scheme == "http" && u.Hostname() == "127.0.0.1")
+}
+func (s *Service) WithRegistry(data []byte, env func(string) string) error {
+	var reg Registry
+	invalid := errors.New("invalid proxy configuration or missing secret")
+	reg.secret = env("SEC_IAM_SECRET")
+	if decode(bytes.NewReader(data), &reg) != nil || reg.secret == "" || !safeEndpoint(reg.VerifyURL) || !safeEndpoint(reg.Audience) || reg.Application == "" || len(reg.Routes) == 0 {
+		return invalid
+	}
+	seen := map[string]bool{}
+	for i := range reg.Routes {
+		r := &reg.Routes[i]
+		if !aliasRE.MatchString(r.Alias) || seen[r.Alias] || !safeEndpoint(r.Endpoint) || r.Version == "" || r.Resource == "" || r.Target == "" || !strings.HasPrefix(r.TokenEnv, "SEC_UPSTREAM_") {
+			return invalid
+		}
+		switch r.Kind {
+		case "llm":
+			if r.Action != "read" {
+				return invalid
+			}
+		case "agent":
+			if r.Action != "write" {
+				return invalid
+			}
+		case "mcp":
+			if r.Action != "read" && r.Action != "write" && r.Action != "delete" {
+				return invalid
+			}
+		default:
+			return invalid
+		}
+		seen[r.Alias] = true
+		r.token = env(r.TokenEnv)
+		if r.token == "" {
+			return invalid
+		}
+	}
+	reg.client = &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	s.policy = "v2-" + digest([]any{s.policy, reg})
+	s.registry = &reg
+	return nil
+}
+
+func (r Route) scope() string { return "proxy:" + r.Kind + ":" + r.Alias }
+func (r Route) matches(t Tool) bool {
+	return r.scope() == t.ID && r.Version == t.Version && r.Resource == t.Resource && r.Action == t.Action
+}
+func (g *Registry) find(p Principal, alias string) (Route, bool) {
+	if g != nil && !p.Reviewer && p.Application == g.Application {
+		for _, r := range g.Routes {
+			if r.Alias == alias {
+				for _, t := range p.Tools {
+					if r.matches(t) {
+						return r, true
+					}
+				}
+			}
+		}
+	}
+	return Route{}, false
+}
+
+func (g *Registry) verify(ctx context.Context, in *http.Request, p Principal, r Route) (entitlement, int) {
+	scheme, token, ok := strings.Cut(in.Header.Get("Authorization"), " ")
+	proof := in.Header.Get("DPoP")
+	if !ok || token == "" || len(in.Header.Values("Authorization")) != 1 || !(scheme == "Bearer" && strings.HasPrefix(token, "agk_") || scheme == "DPoP" && proof != "") {
+		return entitlement{}, 401
+	}
+	body, _ := json.Marshal(map[string]string{"method": "POST", "uri": g.Audience, "scheme": scheme, "token": token, "proof": proof, "gateway_scope": r.scope()})
+	req, err := http.NewRequestWithContext(ctx, "POST", g.VerifyURL, bytes.NewReader(body))
+	if err != nil {
+		return entitlement{}, 503
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-App-Id", g.Application)
+	req.Header.Set("X-App-Secret", g.secret)
+	res, err := g.client.Do(req)
+	if err != nil {
+		return entitlement{}, 503
+	}
+	defer res.Body.Close()
+	if res.StatusCode == 401 || res.StatusCode == 403 {
+		return entitlement{}, 403
+	}
+	var a entitlement
+	if res.StatusCode != 200 || decode(io.LimitReader(res.Body, 16384), &a) != nil {
+		return entitlement{}, 503
+	}
+	if !a.Active || a.Application != p.Application || a.Agent != p.Agent || a.Subject != p.Subject || a.Scope != r.scope() || a.Revision < 1 || a.Epoch == "" || a.Credential == "" || !(scheme == "Bearer" && a.Method == "API_KEY" || scheme == "DPoP" && a.Method == "DPOP") {
+		return entitlement{}, 403
+	}
+	return a, 0
+}
+
+func (r Route) payload(q Request, id string) any {
+	if r.Kind == "llm" {
+		return map[string]any{"model": r.Target, "stream": false, "max_tokens": 512, "messages": []any{map[string]string{"role": "user", "content": q.Text}}}
+	}
+	method := "tools/call"
+	params := map[string]any{"name": r.Target, "arguments": q.Args}
+	if r.Kind == "agent" {
+		method = "message/send"
+		params = map[string]any{"message": map[string]any{"role": "user", "kind": "message", "messageId": id, "parts": []any{map[string]string{"kind": "text", "text": q.Text}}}}
+	}
+	return map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params}
+}
+
+// Only text is released. Protocol metadata and upstream errors stay private.
+func (r Route) extract(raw []byte, id string) (string, bool) {
+	var result struct {
+		JSONRPC string          `json:"jsonrpc"`
+		ID      string          `json:"id"`
+		Error   json.RawMessage `json:"error"`
+		Choices []struct{ Message struct{ Content string } }
+		Result  struct {
+			IsError bool
+			Content []struct{ Type, Text string }
+			Parts   []struct{ Kind, Text string }
+		}
+	}
+	if json.Unmarshal(raw, &result) != nil || len(result.Error) > 0 {
+		return "", false
+	}
+	if r.Kind == "llm" {
+		if len(result.Choices) != 1 {
+			return "", false
+		}
+		v := result.Choices[0].Message.Content
+		return v, v != ""
+	}
+	if result.JSONRPC != "2.0" || result.ID != id || result.Result.IsError {
+		return "", false
+	}
+	var out strings.Builder
+	if r.Kind == "mcp" {
+		for _, part := range result.Result.Content {
+			if part.Type != "text" {
+				return "", false
+			}
+			out.WriteString(part.Text)
+		}
+	} else {
+		for _, part := range result.Result.Parts {
+			if part.Kind != "text" {
+				return "", false
+			}
+			out.WriteString(part.Text)
+		}
+	}
+	return out.String(), out.Len() > 0
+}
+func (g *Registry) send(ctx context.Context, r Route, q Request, id string) (string, bool) {
+	b, _ := json.Marshal(r.payload(q, id))
+	req, e := http.NewRequestWithContext(ctx, "POST", r.Endpoint, bytes.NewReader(b))
+	if e != nil {
+		return "", false
+	}
+	req.Header.Set("Authorization", "Bearer "+r.token)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	if r.Kind == "mcp" {
+		req.Header.Set("Accept", "application/json, text/event-stream")
+	}
+	res, e := g.client.Do(req)
+	if e != nil {
+		return "", false
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 200 {
+		return "", false
+	}
+	raw, e := io.ReadAll(io.LimitReader(res.Body, (1<<20)+1))
+	if e != nil || len(raw) > 1<<20 {
+		return "", false
+	}
+	return r.extract(raw, id)
+}
+
+// A committed dispatch is never retried automatically, even on timeout.
+func (s *Service) forward(w http.ResponseWriter, ctx context.Context, p Principal, r Route, q Request, d DecisionResult) {
+	text, ok := s.registry.send(ctx, r, q, d.ID)
+	event := decide(0, "DELIVERED")
+	if !ok {
+		event = decide(100, "UPSTREAM_OUTCOME_UNKNOWN")
+	} else if reason := Detect(text); reason != "" {
+		event = decide(100, reason)
+	}
+	event.ID = d.ID + "-result"
+	event.Policy = d.Policy
+	auditCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer cancel()
+	tx, err := s.db.Begin(auditCtx)
+	if err != nil {
+		w.WriteHeader(503)
+		return
+	}
+	defer tx.Rollback(auditCtx)
+	if record(auditCtx, tx, p, r.scope()+"/result", event) != nil || tx.Commit(auditCtx) != nil {
+		w.WriteHeader(503)
+		return
+	}
+	if !ok {
+		w.WriteHeader(502)
+		return
+	}
+	if event.Decision != "ALLOW" {
+		respond(w, event)
+		return
+	}
+	respond(w, struct {
+		DecisionResult
+		Output string `json:"output"`
+	}{d, text})
+}

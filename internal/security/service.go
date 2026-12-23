@@ -19,6 +19,7 @@ import (
 var console []byte
 
 type Service struct {
+	registry           *Registry
 	endpoint, revision string
 	db                 *pgxpool.Pool
 	identities         map[string]Principal
@@ -102,6 +103,28 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(400)
 		return
 	}
+	var route Route
+	var access entitlement
+	if path == "proxy" {
+		var ok bool
+		route, ok = s.registry.find(p, q.Tool)
+		if !ok {
+			w.WriteHeader(403)
+			return
+		}
+		if r.URL.RawQuery != "" || q.Action != "" || q.Resource != "" || q.Version != "" || q.Execution == "" || len(q.Execution) > 128 ||
+			(route.Kind == "mcp" && q.Text != "") || (route.Kind != "mcp" && (strings.TrimSpace(q.Text) == "" || len(q.Args) > 0)) {
+			w.WriteHeader(400)
+			return
+		}
+		var status int
+		access, status = s.registry.verify(ctx, r, p, route)
+		if status != 0 {
+			w.WriteHeader(status)
+			return
+		}
+		q.Tool, q.Version, q.Resource, q.Action = route.scope(), route.Version, route.Resource, route.Action
+	}
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		w.WriteHeader(503)
@@ -118,16 +141,19 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if code := Detect(q.Text); code != "" {
 			d = decide(100, code)
 		}
-	case "agent/authorize-action", "mcp/authorize", "approvals", "execution-grants/redeem":
-		if p.Reviewer || q.Execution == "" || len(q.Execution) > 128 || q.Tool == "" || q.Text != "" {
+	case "proxy", "agent/authorize-action", "mcp/authorize", "approvals", "execution-grants/redeem":
+		if p.Reviewer || q.Execution == "" || len(q.Execution) > 128 || q.Tool == "" || (path != "proxy" && (q.Text != "" || strings.HasPrefix(q.Tool, "proxy:"))) {
 			w.WriteHeader(400)
 			return
 		}
-		redeem := path == "execution-grants/redeem"
+		redeem := path == "execution-grants/redeem" || (path == "proxy" && q.Approval != "")
 		id := q.Approval
 		q.Approval = ""
-		binding := digest([]any{p, q, s.policy})
+		binding := digest([]any{p, q, s.policy, access})
 		d = evaluate(p, q)
+		if code := Detect(q.Text); code != "" {
+			d = decide(100, code)
+		}
 		if d.Decision != "BLOCK" && s.endpoint != "" {
 			allowed, e := s.overlay(ctx, p, q, d)
 			if e != nil {
@@ -155,7 +181,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		} else if d.Decision == "APPROVAL" {
 			err = tx.QueryRow(ctx, `INSERT INTO sec_approval AS a(id,tenant,subject,execution,binding,policy,summary,state) VALUES($1,$2,$3,$4,$5,$6,$7,'pending')
- ON CONFLICT(tenant,subject,execution) DO UPDATE SET binding=a.binding WHERE a.binding=excluded.binding AND a.state IN ('pending','approved') AND a.expires>clock_timestamp() RETURNING id`, rand.Text(), p.Tenant, p.Subject, q.Execution, binding, s.policy, map[string]string{"application": p.Application, "agent": p.Agent, "tool": q.Tool, "version": q.Version, "resource": q.Resource, "action": q.Action, "arguments_hash": digest(q.Args)}).Scan(&d.Approval)
+ ON CONFLICT(tenant,subject,execution) DO UPDATE SET binding=a.binding WHERE a.binding=excluded.binding AND a.state IN ('pending','approved') AND a.expires>clock_timestamp() RETURNING id`, rand.Text(), p.Tenant, p.Subject, q.Execution, binding, s.policy, map[string]string{"application": p.Application, "agent": p.Agent, "tool": q.Tool, "version": q.Version, "resource": q.Resource, "action": q.Action, "arguments_hash": digest([]any{q.Args, q.Text})}).Scan(&d.Approval)
 		}
 	default:
 		parts := strings.Split(path, "/")
@@ -179,8 +205,27 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	d.ID = rand.Text()
 	d.Policy = s.policy
-	if err != nil || record(ctx, tx, p, path, d) != nil || tx.Commit(ctx) != nil {
+	stage := path
+	if path == "proxy" {
+		stage = route.scope()
+		if err == nil && d.Decision == "ALLOW" {
+			result, e := tx.Exec(ctx, "INSERT INTO sec_dispatch(tenant,subject,execution,decision_id) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING", p.Tenant, p.Subject, q.Execution, d.ID)
+			if e != nil {
+				w.WriteHeader(503)
+				return
+			}
+			if result.RowsAffected() != 1 {
+				w.WriteHeader(409)
+				return
+			}
+		}
+	}
+	if err != nil || record(ctx, tx, p, stage, d) != nil || tx.Commit(ctx) != nil {
 		w.WriteHeader(503)
+		return
+	}
+	if path == "proxy" && d.Decision == "ALLOW" {
+		s.forward(w, r.Context(), p, route, q, d)
 		return
 	}
 	respond(w, d)
@@ -193,6 +238,15 @@ func (s *Service) get(ctx context.Context, w http.ResponseWriter, p Principal, p
 	var data json.RawMessage
 	var err error
 	switch {
+	case path == "proxy/routes" && s.registry != nil:
+		catalog := []map[string]string{}
+		for _, r := range s.registry.Routes {
+			if _, ok := s.registry.find(p, r.Alias); ok {
+				catalog = append(catalog, map[string]string{"alias": r.Alias, "kind": r.Kind, "scope": r.scope()})
+			}
+		}
+		respond(w, catalog)
+		return
 	case path == "policies":
 		respond(w, map[string]any{"policy_version": s.policy, "principal": p})
 		return

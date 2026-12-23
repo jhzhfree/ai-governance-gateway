@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Agent Security",
-    "version": "0.1.0"
+    "version": "0.2.0"
   },
   "servers": [
     {
@@ -578,12 +578,138 @@
           }
         }
       }
+    },
+    "/proxy": {
+      "post": {
+        "parameters": [
+          {
+            "name": "X-Security-Request",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          },
+          {
+            "name": "DPoP",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Required with DPoP access tokens"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Decision"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "output": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Invalid request, forbidden, conflict or unavailable"
+          },
+          "403": {
+            "description": "Route or IAM grant denied"
+          },
+          "409": {
+            "description": "Duplicate execution or changed approval"
+          },
+          "502": {
+            "description": "Unknown upstream outcome. Do not retry automatically."
+          },
+          "503": {
+            "description": "Verification or audit unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProxyCall"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "mtls": [],
+            "agentKey": []
+          },
+          {
+            "mtls": [],
+            "agentDPoP": []
+          }
+        ],
+        "summary": "Invoke a registered model, MCP tool or agent"
+      }
+    },
+    "/proxy/routes": {
+      "get": {
+        "summary": "List certificate-bound candidates. The IAM check is performed on invocation.",
+        "responses": {
+          "200": {
+            "description": "Route aliases",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "alias": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "type": "string"
+                      },
+                      "scope": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "securitySchemes": {
       "mtls": {
         "type": "mutualTLS"
+      },
+      "agentKey": {
+        "type": "http",
+        "scheme": "bearer"
+      },
+      "agentDPoP": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "Authorization",
+        "description": "DPoP access token. Provide a fresh proof in the DPoP header."
       }
     },
     "schemas": {
@@ -669,6 +795,36 @@
           "action"
         ],
         "additionalProperties": false
+      },
+      "ProxyCall": {
+        "type": "object",
+        "required": [
+          "tool_id",
+          "execution_id"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "tool_id": {
+            "type": "string",
+            "description": "Registered route alias"
+          },
+          "execution_id": {
+            "type": "string"
+          },
+          "approval_id": {
+            "type": "string"
+          },
+          "arguments": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "text": {
+            "type": "string",
+            "description": "Required for LLM and agent requests. MCP accepts arguments instead."
+          }
+        }
       }
     }
   }
