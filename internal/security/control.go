@@ -11,6 +11,10 @@ import (
 )
 
 type routeState struct {
+	Limit    int         `json:"input_limit,omitempty"`
+	Previous *int        `json:"previous_limit,omitempty"`
+	Draft    *limitDraft `json:"draft,omitempty"`
+
 	Scope    string `json:"scope"`
 	Resource string `json:"resource"`
 	Target   string `json:"delegate,omitempty"`
@@ -32,7 +36,7 @@ func routeLock(ctx context.Context, tx pgx.Tx, p Principal, scope string) (route
 	if err != nil {
 		return state, err
 	}
-	err = tx.QueryRow(ctx, `SELECT paused,revision FROM sec_route_control WHERE tenant=$1 AND application=$2 AND scope=$3 FOR SHARE`, p.Tenant, p.Application, scope).Scan(&state.Paused, &state.Revision)
+	err = tx.QueryRow(ctx, `SELECT paused,revision,input_limit FROM sec_route_control WHERE tenant=$1 AND application=$2 AND scope=$3 FOR SHARE`, p.Tenant, p.Application, scope).Scan(&state.Paused, &state.Revision, &state.Limit)
 	return state, err
 }
 
@@ -45,6 +49,9 @@ func (s *Service) managed(p Principal) map[string]routeState {
 		for _, route := range s.registry.Routes {
 			if r, ok := s.registry.find(principal, route.Alias); ok {
 				state := routeState{Scope: r.scope(), Resource: r.Resource}
+				if r.Kind != "mcp" || r.AKB != nil {
+					state.Limit = 65536
+				}
 				if r.Kind == "agent" {
 					state.Target = r.delegateTarget()
 				}
@@ -63,7 +70,7 @@ func (s *Service) controls(ctx context.Context, w http.ResponseWriter, r *http.R
 	known := s.managed(p)
 	app := s.registry.Application
 	if r.Method == http.MethodGet {
-		rows, err := s.db.Query(ctx, `SELECT scope,paused,revision FROM sec_route_control WHERE tenant=$1 AND application=$2`, p.Tenant, app)
+		rows, err := s.db.Query(ctx, `SELECT scope,paused,revision,input_limit,previous_limit,draft FROM sec_route_control WHERE tenant=$1 AND application=$2`, p.Tenant, app)
 		if err != nil {
 			w.WriteHeader(503)
 			return
@@ -73,11 +80,17 @@ func (s *Service) controls(ctx context.Context, w http.ResponseWriter, r *http.R
 			var scope string
 			var paused bool
 			var rev int64
-			if rows.Scan(&scope, &paused, &rev) != nil {
+			var limit int
+			var previous *int
+			var draft *limitDraft
+			if rows.Scan(&scope, &paused, &rev, &limit, &previous, &draft) != nil {
 				w.WriteHeader(503)
 				return
 			}
 			if state, ok := known[scope]; ok {
+				if state.Limit != 0 {
+					state.Limit, state.Previous, state.Draft = limit, previous, draft
+				}
 				state.Paused = paused
 				state.Revision = rev
 				known[scope] = state
@@ -121,11 +134,15 @@ func (s *Service) controls(ctx context.Context, w http.ResponseWriter, r *http.R
 		w.WriteHeader(503)
 		return
 	}
-	err = tx.QueryRow(ctx, `UPDATE sec_route_control SET paused=$4,revision=revision+1,changed_at=clock_timestamp()
- WHERE tenant=$1 AND application=$2 AND scope=$3 AND revision=$5 AND paused<>$4 RETURNING revision`, p.Tenant, app, q.Scope, *q.Paused, *q.Revision).Scan(&state.Revision)
+	err = tx.QueryRow(ctx, `UPDATE sec_route_control SET paused=$4,draft=NULL,revision=revision+1,changed_at=clock_timestamp()
+ WHERE tenant=$1 AND application=$2 AND scope=$3 AND revision=$5 AND paused<>$4 RETURNING revision,input_limit,previous_limit`, p.Tenant, app, q.Scope, *q.Paused, *q.Revision).Scan(&state.Revision, &state.Limit, &state.Previous)
 	if errors.Is(err, pgx.ErrNoRows) {
 		w.WriteHeader(409)
 		return
+	}
+	if known[q.Scope].Limit == 0 {
+		state.Limit = 0
+		state.Previous = nil
 	}
 	state.Paused = *q.Paused
 	action := "RESUMED"

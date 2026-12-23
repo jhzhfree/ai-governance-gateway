@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Agent Security",
-    "version": "0.6.0"
+    "version": "0.7.0"
   },
   "servers": [
     {
@@ -675,7 +675,7 @@
           }
         ],
         "summary": "Invoke a registered model, MCP tool or agent",
-        "description": "Agent and AKB routes require DPoP. Agent delegation requires the registered caller and approval. A fixed chain of up to three targets returns only final text. HANDOFF_TOO_LARGE stops the chain before the next target. ROUTE_PAUSED prevents dispatch. ROUTE_CHANGED withholds an in-flight result and does not cancel the upstream operation."
+        "description": "Agent and AKB routes require DPoP. Agent delegation requires the registered caller and approval. A fixed chain of up to three targets returns only final text. HANDOFF_TOO_LARGE stops the chain before the next target. ROUTE_PAUSED prevents dispatch. ROUTE_CHANGED withholds an in-flight result and does not cancel the upstream operation. ROUTE_INPUT_LIMIT blocks oversized text before dispatch."
       }
     },
     "/proxy/routes": {
@@ -842,6 +842,65 @@
             "description": "Expected application/json and X-Security-Request header set to 1"
           }
         }
+      }
+    },
+    "/proxy/limits": {
+      "post": {
+        "summary": "Propose, review or roll back the text input limit of a managed route",
+        "parameters": [
+          {
+            "name": "X-Security-Request",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LimitRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RouteState"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Unauthorized administrator or self-publication"
+          },
+          "503": {
+            "description": "Control storage unavailable"
+          },
+          "400": {
+            "description": "Invalid change"
+          },
+          "404": {
+            "description": "Unknown or unsupported route"
+          },
+          "409": {
+            "description": "Stale revision, policy or draft, pending change, missing rollback value or unchanged limit"
+          },
+          "415": {
+            "description": "Expected application/json and X-Security-Request header set to 1"
+          }
+        },
+        "description": "Read the current revision and policy via GET /proxy/controls. A rollback creates a draft using the previous limit. Publication requires a different administrator subject and advances the route revision."
       }
     }
   },
@@ -1129,6 +1188,21 @@
           "delegate": {
             "type": "string",
             "minLength": 1
+          },
+          "input_limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65536,
+            "description": "UTF-8 bytes in the decoded text field"
+          },
+          "previous_limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65536,
+            "description": "UTF-8 bytes in the decoded text field"
+          },
+          "draft": {
+            "$ref": "#/components/schemas/LimitDraft"
           }
         },
         "additionalProperties": false
@@ -1157,6 +1231,185 @@
           }
         },
         "additionalProperties": false
+      },
+      "LimitDraft": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "author",
+          "input_limit",
+          "policy_version",
+          "rollback"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "author": {
+            "type": "string",
+            "minLength": 1
+          },
+          "input_limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65536,
+            "description": "UTF-8 bytes in the decoded text field"
+          },
+          "policy_version": {
+            "type": "string",
+            "minLength": 1
+          },
+          "rollback": {
+            "type": "boolean"
+          }
+        }
+      },
+      "LimitRequest": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "scope",
+              "revision",
+              "policy_version",
+              "operation",
+              "input_limit"
+            ],
+            "properties": {
+              "scope": {
+                "type": "string",
+                "minLength": 1
+              },
+              "revision": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "policy_version": {
+                "type": "string",
+                "minLength": 1
+              },
+              "operation": {
+                "type": "string",
+                "enum": [
+                  "propose"
+                ]
+              },
+              "input_limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65536,
+                "description": "UTF-8 bytes in the decoded text field"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "scope",
+              "revision",
+              "policy_version",
+              "operation"
+            ],
+            "properties": {
+              "scope": {
+                "type": "string",
+                "minLength": 1
+              },
+              "revision": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "policy_version": {
+                "type": "string",
+                "minLength": 1
+              },
+              "operation": {
+                "type": "string",
+                "enum": [
+                  "rollback"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "scope",
+              "revision",
+              "policy_version",
+              "operation",
+              "draft_id"
+            ],
+            "properties": {
+              "scope": {
+                "type": "string",
+                "minLength": 1
+              },
+              "revision": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "policy_version": {
+                "type": "string",
+                "minLength": 1
+              },
+              "operation": {
+                "type": "string",
+                "enum": [
+                  "publish"
+                ]
+              },
+              "draft_id": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "scope",
+              "revision",
+              "policy_version",
+              "operation",
+              "draft_id"
+            ],
+            "properties": {
+              "scope": {
+                "type": "string",
+                "minLength": 1
+              },
+              "revision": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "policy_version": {
+                "type": "string",
+                "minLength": 1
+              },
+              "operation": {
+                "type": "string",
+                "enum": [
+                  "reject"
+                ]
+              },
+              "draft_id": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        ]
       }
     }
   }

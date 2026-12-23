@@ -106,6 +106,10 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.controls(ctx, w, r, p)
 		return
 	}
+	if path == "proxy/limits" {
+		s.limits(ctx, w, r, p)
+		return
+	}
 	var q Request
 	if decode(http.MaxBytesReader(w, r.Body, 65536), &q) != nil {
 		w.WriteHeader(400)
@@ -184,6 +188,10 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				w.WriteHeader(503)
 				return
+			}
+			if !state.Paused && len(q.Text) > state.Limit {
+				d = decide(100, "ROUTE_INPUT_LIMIT")
+				break
 			}
 			if state.Paused {
 				d = decide(100, "ROUTE_PAUSED")

@@ -17,6 +17,11 @@ output{display:block;font-size:26px;font-weight:650;color:#09786e}output[data-st
 table{border-collapse:collapse;width:100%;text-align:left;white-space:nowrap}td,th{border-bottom:1px solid #e0e8eb;padding:12px 10px}th{color:#597282;font-size:13px}
 dialog{border:1px solid #cad7df;border-radius:14px;width:min(92%,540px);padding:24px}dialog::backdrop{background:#10263977}
 @media(max-width:700px){.grid{display:block}header span{margin-left:0}article{padding:16px}nav{gap:2px}}
+#limitRows input{width:100px;font:inherit;padding:6px;border:1px solid #cad7df;border-radius:6px}
+#limitRows button{margin:3px;padding:6px 10px}
+#chains details{padding:9px;border-bottom:1px solid #d7e2e8;overflow-wrap:anywhere}
+#chains summary{cursor:pointer;color:#00685f}
+#riskStats{display:block;margin:15px 0;color:#17586a}
 </style>
 <header><div><svg viewBox="0 0 32 34" fill="none" stroke="#52dec7" stroke-width="2.6"><path d="M16 2L29 7V16Q29 25 16 32Q3 25 3 16V7Z"/><path d="M9 16l5 5 9-10"/></svg><b>AI 安全护栏</b><span id="identity">正在验证身份</span></div></header>
 <main><h1>Agent 行为治理</h1><p id="version"></p>
@@ -28,7 +33,7 @@ dialog{border:1px solid #cad7df;border-radius:14px;width:min(92%,540px);padding:
 <button class="primary" id="run">运行检测</button></article>
 <article><h2>策略决策</h2><output id="decision">等待检测</output><p id="reason">检测完成后显示风险等级、命中类型与决策编号。</p><pre id="detail"></pre></article></div></section>
 <section id="policy" hidden><article><h2>当前证书绑定的身份与工具权限</h2><pre id="rules"></pre></article></section>
-<section id="events" hidden><article><div class="row"><b>最近 100 条风险与操作记录</b><select id="auditFilter" aria-label="审计筛选"><option value="all">全部事件</option><option value="result">代理返回检查</option><option value="block">已拦截</option></select><button id="refresh">刷新</button></div><table><thead><tr><th>时间</th><th>主体</th><th>阶段</th><th>决策</th><th>风险</th><th>原因</th><th>审批</th></tr></thead><tbody id="rows"></tbody></table></article></section>
+<section id="events" hidden><article><div class="row"><b>最近 100 条风险与操作记录</b><select id="auditFilter" aria-label="审计筛选"><option value="all">全部事件</option><option value="result">代理返回检查</option><option value="block">已拦截</option></select><button id="refresh">刷新</button></div><b id="riskStats"></b><h2>代理调用链</h2><div id="chains"></div><p>仅显示最近 100 条记录中的阶段，缺少结果时请核对上游。</p><table><thead><tr><th>时间</th><th>主体</th><th>阶段</th><th>决策</th><th>风险</th><th>原因</th><th>审批</th></tr></thead><tbody id="rows"></tbody></table></article></section>
 <section id="ledger" hidden><article>
 <div class="row"><h2>业务回执</h2><select id="filter" aria-label="回执状态"><option value="all">全部状态</option><option value="open">待核实与处理中</option><option value="failed">未成功</option><option value="done">已成功</option></select>
 <button id="reload">刷新台账</button></div>
@@ -39,7 +44,9 @@ dialog{border:1px solid #cad7df;border-radius:14px;width:min(92%,540px);padding:
 <section id="controls" hidden><article>
 <div class="row"><h2>路由管控</h2><button id="reloadRoutes">刷新</button></div>
 <p id="routeApp"></p><p>停用和恢复都会使旧审批失效。已派发的业务操作仍需查单核对。</p>
-<table><thead><tr><th>作用域</th><th>资源</th><th>委派目标</th><th>版本</th><th>状态</th><th>操作</th></tr></thead><tbody id="routeRows"></tbody></table>
+<table><thead><tr><th>作用域</th><th>资源</th><th>委派目标</th><th>版本</th><th>状态</th><th>操作</th></tr></thead><tbody id="routeRows"></tbody></table></article>
+<article><h2>文本输入策略</h2><p>按 UTF-8 字节计量。提交或回滚后，由另一名管理员复核发布。发布使旧审批失效，停用或恢复会清除草稿。</p>
+<table><thead><tr><th>作用域</th><th>当前上限</th><th>版本</th><th>变更</th></tr></thead><tbody id="limitRows"></tbody></table>
 </article></section>
 <p role="alert" id="notice"></p>
 <dialog id="review"><h2>审批详情</h2><pre id="summary"></pre><div class="row"><button class="primary" id="approve">批准 60 秒内执行</button><button id="reject">拒绝</button><button id="close">关闭</button></div></dialog>
@@ -53,13 +60,49 @@ async function api(path,data){
  return res.json()
 }
 window.onunhandledrejection=e=>{$('notice').textContent=e.reason.message}
+let subject
+function renderLimit(r,cfg){
+ if(!r.input_limit)return
+ const row=$('limitRows').insertRow()
+ for(const v of [r.scope,r.input_limit,r.revision])row.insertCell().textContent=v
+ const cell=row.insertCell(),draft=r.draft
+ function action(label,operation,extra,disabled=false){
+  const btn=document.createElement('button')
+  btn.textContent=label
+  btn.disabled=disabled
+  btn.onclick=async()=>{
+   const payload={scope:r.scope,policy_version:cfg.policy_version,revision:r.revision,operation,...extra()}
+   if(!confirm(label+' · '+cfg.application_id+' / '+r.scope+' · '+r.input_limit+' → '+(payload.input_limit??draft?.input_limit??r.previous_limit)+' 字节？'))return
+   btn.disabled=true
+   try{await api('proxy/limits',payload);await loadControls()}
+   catch(e){$('notice').textContent=e.message+' 请刷新后复核。'}
+  }
+  cell.append(btn)
+ }
+ if(draft){
+  cell.append((draft.rollback?'回滚至 ':'调整至 ')+draft.input_limit+' · '+draft.author+' ')
+  const stale=draft.policy_version!==cfg.policy_version
+  if(stale)cell.append('配置已变更，请撤销 ')
+  action('发布','publish',()=>({draft_id:draft.id}),stale||subject===draft.author)
+  action('撤销草稿','reject',()=>({draft_id:draft.id}))
+ }else{
+  const input=document.createElement('input')
+  input.type='number';input.min=1;input.max=65536;input.required=true;input.value=r.input_limit
+  input.setAttribute('aria-label',r.scope+' 输入上限')
+  cell.append(input)
+  action('提交复核','propose',()=>{if(!input.reportValidity())throw Error('上限须为 1 至 65536 的整数');return {input_limit:input.valueAsNumber}})
+  if(r.previous_limit)action('回滚至 '+r.previous_limit,'rollback',()=>({}))
+ }
+}
 async function loadControls(){
  const rows=$('routeRows')
  rows.replaceChildren()
  const cfg=await api('proxy/controls')
  $('routeApp').textContent='受管应用 '+cfg.application_id+' · 策略 '+cfg.policy_version.slice(0,15)
  rows.replaceChildren()
+ $('limitRows').replaceChildren()
  for(const r of cfg.routes){
+  renderLimit(r,cfg)
   const row=rows.insertRow()
   for(const value of [r.scope,r.resource,r.delegate||'—',r.revision,r.paused?'已停用':'启用中'])row.insertCell().textContent=value
   const button=document.createElement('button')
@@ -78,6 +121,7 @@ async function loadControls(){
 $('reloadRoutes').onclick=loadControls
 async function load(){
  const cfg=await api('policies'),p=cfg.principal
+ subject=p.subject
  $('identity').textContent=p.tenant_id+'  /  '+p.subject
  $('version').textContent='应用 '+p.application_id+'  ·  策略版本 '+cfg.policy_version.slice(0,15)+'  ·  双向 TLS'
  document.querySelector('[data-page=controls]').hidden=!(p.route_admin&&p.reviewer&&cfg.has_registry)
@@ -134,8 +178,33 @@ async function ledger(){
 }
 $('filter').onchange=renderLedger
 $('reload').onclick=ledger
+function overview(events){
+ const blocked=events.filter(e=>e.result.decision==='BLOCK')
+ const high=events.filter(e=>['HIGH','CRITICAL'].includes(e.result.risk_level))
+ $('riskStats').textContent='本页 '+events.length+' 条事件 · 拦截 '+blocked.length+' · 高危及严重 '+high.length+' · 要求审批 '+events.filter(e=>e.result.decision==='APPROVAL').length
+ const groups=new Map()
+ for(const e of events){
+  if(!e.stage.startsWith('proxy:'))continue
+  const id=e.result.decision_id.replace(/(-hop-[0-9]+)?-result$/,'')
+  if(!groups.has(id))groups.set(id,[])
+  groups.get(id).unshift(e)
+ }
+ const panel=$('chains');panel.replaceChildren()
+ if(!groups.size)panel.textContent='暂无代理事件'
+ for(const [id,list] of groups){
+  const detail=document.createElement('details'),title=document.createElement('summary')
+  title.textContent=list[0].stage.split('/')[0]+' · '+list.map(e=>e.result.decision).join(' → ')+' · '+id
+  detail.append(title)
+  for(const e of list){
+   const line=document.createElement('div')
+   line.textContent=new Date(e.created).toLocaleString()+' · '+e.stage+' · '+e.result.reason
+   detail.append(line)
+  }
+  panel.append(detail)
+ }
+}
 async function refresh(){
- const events=await api('audit/events');$('rows').replaceChildren()
+ const events=await api('audit/events');overview(events);$('rows').replaceChildren()
  for(const e of events){
  if($('auditFilter').value==='result'&&!e.stage.endsWith('/result'))continue
  if($('auditFilter').value==='block'&&e.result.decision!=='BLOCK')continue

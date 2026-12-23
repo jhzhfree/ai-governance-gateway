@@ -17,7 +17,7 @@ var dispatchSchema string
 
 // Install is only invoked by the explicit migrate command.
 func Install(ctx context.Context, pool *pgxpool.Pool) error {
-	_, err := pool.Exec(ctx, schema+"\n"+dispatchSchema+"\n"+guardrails.BusinessReceipts+"\n"+guardrails.RouteControls)
+	_, err := pool.Exec(ctx, schema+"\n"+dispatchSchema+"\n"+guardrails.BusinessReceipts+"\n"+guardrails.RouteControls+"\n"+guardrails.RouteLimits)
 	return err
 }
 

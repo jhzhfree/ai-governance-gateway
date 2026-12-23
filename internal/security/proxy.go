@@ -128,7 +128,7 @@ func (s *Service) CheckProxySchema(ctx context.Context) error {
 	if s.registry == nil {
 		return nil
 	}
-	if _, err := s.db.Exec(ctx, "SELECT tenant,application,scope,paused,revision,changed_at FROM sec_route_control LIMIT 0"); err != nil {
+	if _, err := s.db.Exec(ctx, "SELECT tenant,application,scope,paused,revision,changed_at,input_limit,previous_limit,draft FROM sec_route_control LIMIT 0"); err != nil {
 		return err
 	}
 	query := "SELECT decision_id FROM sec_dispatch LIMIT 0"

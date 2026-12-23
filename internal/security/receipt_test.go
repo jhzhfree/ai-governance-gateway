@@ -204,6 +204,12 @@ func TestReceiptMigrationReadiness(t *testing.T) {
 	if _, err := db.Exec(ctx, guardrails.RouteControls); err != nil {
 		t.Fatal(err)
 	}
+	if s.CheckProxySchema(ctx) == nil {
+		t.Fatal("missing route limits accepted")
+	}
+	if _, err := db.Exec(ctx, guardrails.RouteLimits); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.CheckProxySchema(ctx); err != nil {
 		t.Fatal(err)
 	}

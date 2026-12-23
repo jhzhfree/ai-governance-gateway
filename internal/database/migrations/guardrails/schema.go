@@ -9,3 +9,6 @@ var BusinessReceipts string
 
 //go:embed 004.sql
 var RouteControls string
+
+//go:embed 005.sql
+var RouteLimits string

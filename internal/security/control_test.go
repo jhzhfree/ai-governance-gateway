@@ -19,12 +19,14 @@ func TestRouteControlBoundaries(t *testing.T) {
 		t.Fatal(err)
 	}
 	admin := Principal{Tenant: "t", Application: "console", Subject: "review", Reviewer: true, RouteAdmin: true}
+	publisher := admin
+	publisher.Subject = "publisher"
 	viewer := admin
 	viewer.RouteAdmin = false
 	other := admin
 	other.Tenant = "other"
 	worker := Principal{Tenant: "t", Application: "app", Subject: "owner", Agent: "worker", Tools: []Tool{{ID: "proxy:agent:research", Version: "1", Resource: "lab", Action: "write", Environment: "test"}}}
-	policy, _ := json.Marshal(map[string]Principal{"spiffe://lab/admin": admin, "spiffe://lab/viewer": viewer, "spiffe://lab/other": other, "spiffe://lab/worker": worker})
+	policy, _ := json.Marshal(map[string]Principal{"spiffe://lab/publisher": publisher, "spiffe://lab/admin": admin, "spiffe://lab/viewer": viewer, "spiffe://lab/other": other, "spiffe://lab/worker": worker})
 	s, err := New(db, policy)
 	if err != nil {
 		t.Fatal(err)
@@ -126,6 +128,84 @@ func TestRouteControlBoundaries(t *testing.T) {
 	var changes int
 	if err := db.QueryRow(t.Context(), "SELECT count(*) FROM sec_event WHERE stage LIKE 'controls/app/proxy:agent:research/%' AND actor='review'").Scan(&changes); err != nil || changes != 4 {
 		t.Fatal(changes, err)
+	}
+	old = approve("before-limit")
+	limit := func(who, op string, rev int, id string, value int, status int) routeState {
+		t.Helper()
+		q := map[string]any{"scope": scope, "policy_version": s.policy, "revision": rev, "operation": op}
+		if id != "" {
+			q["draft_id"] = id
+		}
+		if value != 0 {
+			q["input_limit"] = value
+		}
+		w := call(who, "proxy/limits", q)
+		var state routeState
+		if w.Code != status || (status == 200 && json.Unmarshal(w.Body.Bytes(), &state) != nil) {
+			t.Fatal(op, w.Code, w.Body)
+		}
+		return state
+	}
+	limit("viewer", "propose", 4, "", 4, 403)
+	limit("other", "propose", 4, "", 4, 404)
+	limit("admin", "propose", 4, "", 65537, 400)
+	pending := limit("admin", "propose", 4, "", 8, 200)
+	if pending.Draft == nil || pending.Limit != 65536 {
+		t.Fatal(pending)
+	}
+	id := pending.Draft.ID
+	limit("admin", "publish", 4, id, 0, 403)
+	limit("publisher", "publish", 4, "stale", 0, 409)
+	limit("publisher", "propose", 4, "", 7, 409)
+	live := limit("publisher", "publish", 4, id, 0, 200)
+	if live.Limit != 8 || live.Revision != 5 || live.Draft != nil || proxy(old).Decision != "BLOCK" {
+		t.Fatal(live)
+	}
+	limit("publisher", "publish", 4, id, 0, 409)
+	if d := proxy(Request{Tool: "research", Text: "中文本", Execution: "size"}); d.Reason != "ROUTE_INPUT_LIMIT" {
+		t.Fatal(d)
+	}
+	revert := limit("publisher", "rollback", 5, "", 0, 200)
+	if revert.Draft == nil || !revert.Draft.Rollback {
+		t.Fatal(revert)
+	}
+	restored := limit("admin", "publish", 5, revert.Draft.ID, 0, 200)
+	if restored.Limit != 65536 || restored.Revision != 6 || proxy(old).Decision != "BLOCK" {
+		t.Fatal(restored)
+	}
+	pending = limit("admin", "propose", 6, "", 12, 200)
+	limit("admin", "reject", 6, pending.Draft.ID, 0, 200)
+	limit("publisher", "publish", 6, pending.Draft.ID, 0, 409)
+	pending = limit("admin", "propose", 6, "", 15, 200)
+	if call("admin", path, change(6, true)).Code != 200 {
+		t.Fatal("pause failed")
+	}
+	limit("publisher", "publish", 7, pending.Draft.ID, 0, 409)
+	if call("admin", path, change(7, false)).Code != 200 {
+		t.Fatal("resume failed")
+	}
+	pending = limit("admin", "propose", 8, "", 15, 200)
+	publication := map[string]any{"operation": "publish", "scope": scope, "revision": 8, "policy_version": s.policy, "draft_id": pending.Draft.ID}
+	for range 2 {
+		go func() { codes <- call("publisher", "proxy/limits", publication).Code }()
+	}
+	if a, b := <-codes, <-codes; !((a == 200 && b == 409) || (a == 409 && b == 200)) {
+		t.Fatal("concurrent publish", a, b)
+	}
+	pending = limit("admin", "propose", 9, "", 20, 200)
+	// Reject new publication events in this isolated database to test transaction rollback.
+	if _, err := db.Exec(t.Context(), `ALTER TABLE sec_event ADD CONSTRAINT reject_publication CHECK (result->>'decision'<>'PUBLISH') NOT VALID`); err != nil {
+		t.Fatal(err)
+	}
+	limit("publisher", "publish", 9, pending.Draft.ID, 0, 503)
+	var current struct{ Routes []routeState }
+	w := call("admin", path, nil)
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &current) != nil || len(current.Routes) != 1 {
+		t.Fatal(w.Code, w.Body)
+	}
+	active := current.Routes[0]
+	if active.Limit != 15 || active.Revision != 9 || active.Draft == nil || active.Draft.ID != pending.Draft.ID {
+		t.Fatal("publication not rolled back", active)
 	}
 	guard := ModelGuard{Pool: db}
 	if ok, err := guard.Check(t.Context(), "t", "app", "example", "output", "person＠exa", "mple.org"); err != nil || ok {
