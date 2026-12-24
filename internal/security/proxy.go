@@ -17,22 +17,25 @@ import (
 
 // Routes are operator-owned. Caller data never supplies a URL, model or credential.
 type Route struct {
-	rules     contentRules
-	Then      []AgentHop  `json:"then,omitempty"`
-	Caller    string      `json:"caller_agent_id,omitempty"`
-	AKB       *AKBBinding `json:"akb,omitempty"`
-	EAC       *EACBinding `json:"eac,omitempty"`
-	Kind      string      `json:"kind"`
-	Alias     string      `json:"alias"`
-	Endpoint  string      `json:"endpoint"`
-	Target    string      `json:"target"`
-	Version   string      `json:"version"`
-	Resource  string      `json:"resource"`
-	Action    string      `json:"action"`
-	TokenEnv  string      `json:"token_env"`
-	token     string
-	akbKey    string
-	deviceKey ed25519.PrivateKey
+	actor, owner string
+	Mode         string `json:"execution_mode,omitempty"`
+	Mandatory    bool   `json:"mandatory,omitempty"`
+	rules        contentRules
+	Then         []AgentHop  `json:"then,omitempty"`
+	Caller       string      `json:"caller_agent_id,omitempty"`
+	AKB          *AKBBinding `json:"akb,omitempty"`
+	EAC          *EACBinding `json:"eac,omitempty"`
+	Kind         string      `json:"kind"`
+	Alias        string      `json:"alias"`
+	Endpoint     string      `json:"endpoint"`
+	Target       string      `json:"target"`
+	Version      string      `json:"version"`
+	Resource     string      `json:"resource"`
+	Action       string      `json:"action"`
+	TokenEnv     string      `json:"token_env"`
+	token        string
+	akbKey       string
+	deviceKey    ed25519.PrivateKey
 }
 type Registry struct {
 	VerifyURL   string  `json:"verify_url"`
@@ -43,6 +46,10 @@ type Registry struct {
 	client      *http.Client
 }
 type entitlement struct {
+	Mode     string `json:"execution_mode"`
+	Owner    string `json:"on_behalf_of,omitempty"`
+	Grant    string `json:"delegation_id,omitempty"`
+	Evidence string `json:"protection_id,omitempty"`
 	// Part of the approval digest. Unmanaged bindings retain their original encoding.
 	Assignment  string `json:"assignment_version,omitempty"`
 	Active      bool   `json:"active"`
@@ -87,7 +94,20 @@ func (s *Service) WithRegistry(data []byte, env func(string) string) error {
 		if r.Kind != "agent" && r.Caller != "" {
 			return invalid
 		}
+		if r.Mode == "" {
+			r.Mode = "autonomous"
+		}
+		if r.Mode != "autonomous" && r.Mode != "on_behalf_of" {
+			return invalid
+		}
+		if r.Mode == "on_behalf_of" || r.Kind == "api" {
+			r.Mandatory = true
+		}
 		switch r.Kind {
+		case "api":
+			if r.Action != "read" && r.Action != "write" && r.Action != "delete" {
+				return invalid
+			}
 		case "llm":
 			if r.Action != "read" {
 				return invalid
@@ -174,7 +194,10 @@ func (g *Registry) find(p Principal, alias string) (Route, bool) {
 	return Route{}, false
 }
 
-func (g *Registry) verify(ctx context.Context, in *http.Request, p Principal, r Route) (entitlement, int) {
+func (g *Registry) fingerprint(p Principal, r Route) string {
+	return digest([]any{g.Application, g.Audience, g.VerifyURL, p, r})
+}
+func (g *Registry) verify(ctx context.Context, in *http.Request, p Principal, r Route, execution string) (entitlement, int) {
 	scheme, token, ok := strings.Cut(in.Header.Get("Authorization"), " ")
 	proof := in.Header.Get("DPoP")
 	if (r.AKB != nil || r.Kind == "agent") && (scheme != "DPoP" || len(in.Header.Values("DPoP")) != 1) {
@@ -183,7 +206,7 @@ func (g *Registry) verify(ctx context.Context, in *http.Request, p Principal, r 
 	if !ok || token == "" || len(in.Header.Values("Authorization")) != 1 || !(scheme == "Bearer" && strings.HasPrefix(token, "agk_") || scheme == "DPoP" && proof != "") {
 		return entitlement{}, 401
 	}
-	body, _ := json.Marshal(map[string]string{"method": "POST", "uri": g.Audience, "scheme": scheme, "token": token, "proof": proof, "gateway_scope": r.scope()})
+	body, _ := json.Marshal(map[string]any{"execution_mode": r.Mode, "execution_id": execution, "route_hash": g.fingerprint(p, r), "mandatory": r.Mandatory, "method": "POST", "uri": g.Audience, "scheme": scheme, "token": token, "proof": proof, "gateway_scope": r.scope()})
 	req, err := http.NewRequestWithContext(ctx, "POST", g.VerifyURL, bytes.NewReader(body))
 	if err != nil {
 		return entitlement{}, 503
@@ -203,6 +226,11 @@ func (g *Registry) verify(ctx context.Context, in *http.Request, p Principal, r 
 	if res.StatusCode != 200 || decode(io.LimitReader(res.Body, 16384), &a) != nil {
 		return entitlement{}, 503
 	}
+	if a.Mode != r.Mode || (r.Mandatory && a.Evidence == "") ||
+		(r.Mode == "on_behalf_of" && (a.Owner == "" || a.Grant == "" || a.Method != "DPOP")) ||
+		(r.Mode == "autonomous" && (a.Owner != "" || a.Grant != "")) {
+		return entitlement{}, 403
+	}
 	if !a.Active || a.Application != p.Application || a.Agent != p.Agent || a.Subject != p.Subject || a.Scope != r.scope() || a.Revision < 1 || a.Epoch == "" || a.Credential == "" || !(scheme == "Bearer" && a.Method == "API_KEY" || scheme == "DPoP" && a.Method == "DPOP") {
 		return entitlement{}, 403
 	}
@@ -210,6 +238,12 @@ func (g *Registry) verify(ctx context.Context, in *http.Request, p Principal, r 
 }
 
 func (r Route) payload(q Request, id string) any {
+	if r.Kind == "api" {
+		if q.Args == nil {
+			return map[string]string{}
+		}
+		return q.Args
+	}
 	if r.Kind == "llm" {
 		return map[string]any{"model": r.Target, "stream": false, "max_tokens": 512, "messages": []any{map[string]string{"role": "user", "content": q.Text}}}
 	}
@@ -224,6 +258,15 @@ func (r Route) payload(q Request, id string) any {
 
 // Only text is released. Protocol metadata and upstream errors stay private.
 func (r Route) extract(raw []byte, id string) (string, bool) {
+	if r.Kind == "api" {
+		var reply struct {
+			Output string `json:"output"`
+		}
+		if decode(bytes.NewReader(raw), &reply) != nil || strings.TrimSpace(reply.Output) == "" {
+			return "", false
+		}
+		return reply.Output, true
+	}
 	var result struct {
 		JSONRPC string          `json:"jsonrpc"`
 		ID      string          `json:"id"`
@@ -275,6 +318,14 @@ func (g *Registry) send(ctx context.Context, r Route, q Request, id string) (str
 	req.Header.Set("Authorization", "Bearer "+r.token)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
+	if r.Kind == "api" {
+		req.Header.Set("Idempotency-Key", id)
+		req.Header.Set("X-Execution-Mode", r.Mode)
+		req.Header.Set("X-Agent-Id", r.actor)
+		if r.owner != "" {
+			req.Header.Set("X-On-Behalf-Of", r.owner)
+		}
+	}
 	if r.Kind == "mcp" {
 		req.Header.Set("Accept", "application/json, text/event-stream")
 	}

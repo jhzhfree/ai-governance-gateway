@@ -42,7 +42,7 @@ func TestApprovedTicketRecovery(t *testing.T) {
 		if rebound.Load() {
 			epoch = "new-binding"
 		}
-		respond(w, entitlement{Active: true, Application: "app", Subject: "owner", Agent: "worker", Scope: "proxy:mcp:ticket", Revision: 1, Epoch: epoch, Credential: "cred", Method: "API_KEY"})
+		respond(w, entitlement{Mode: "autonomous", Active: true, Application: "app", Subject: "owner", Agent: "worker", Scope: "proxy:mcp:ticket", Revision: 1, Epoch: epoch, Credential: "cred", Method: "API_KEY"})
 	}))
 	defer iam.Close()
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -133,12 +133,12 @@ func TestApprovedTicketRecovery(t *testing.T) {
 		}
 		return fields
 	}
-	q := Request{Tool: "ticket", Execution: "job-01", Args: map[string]string{"title": "maintenance"}}
-	check := Request{Operation: "status", Tool: "ticket", Execution: "job-01"}
+	q := Request{Mode: "autonomous", Tool: "ticket", Execution: "job-01", Args: map[string]string{"title": "maintenance"}}
+	check := Request{Mode: "autonomous", Operation: "status", Tool: "ticket", Execution: "job-01"}
 	call("worker", "proxy", check, 404)
-	call("worker", "proxy", Request{Tool: q.Tool, Execution: q.Execution, Args: map[string]string{"key": "injected"}}, 400)
-	call("worker", "proxy", Request{Tool: q.Tool, Execution: q.Execution, Operation: "status", Args: q.Args}, 400)
-	call("worker", "proxy", Request{Tool: q.Tool, Execution: q.Execution, Operation: "status", Approval: "unexpected"}, 400)
+	call("worker", "proxy", Request{Mode: "autonomous", Tool: q.Tool, Execution: q.Execution, Args: map[string]string{"key": "injected"}}, 400)
+	call("worker", "proxy", Request{Mode: "autonomous", Tool: q.Tool, Execution: q.Execution, Operation: "status", Args: q.Args}, 400)
+	call("worker", "proxy", Request{Mode: "autonomous", Tool: q.Tool, Execution: q.Execution, Operation: "status", Approval: "unexpected"}, 400)
 	approval := call("worker", "proxy", q, 200)
 	if approval["decision"] != "APPROVAL" || posts.Load() != 0 {
 		t.Fatal("approval bypass")
@@ -157,7 +157,7 @@ func TestApprovedTicketRecovery(t *testing.T) {
 	if tag, err := db.Exec(t.Context(), "UPDATE sec_route_control SET paused=true,revision=revision+1 WHERE scope='proxy:mcp:ticket'"); err != nil || tag.RowsAffected() != 1 {
 		t.Fatal(tag, err)
 	}
-	if call("worker", "proxy", Request{Tool: q.Tool, Execution: "job-02", Args: q.Args}, 200)["reason"] != "ROUTE_PAUSED" {
+	if call("worker", "proxy", Request{Mode: "autonomous", Tool: q.Tool, Execution: "job-02", Args: q.Args}, 200)["reason"] != "ROUTE_PAUSED" {
 		t.Fatal("pause ignored")
 	}
 	call("other", "proxy", check, 403)

@@ -40,7 +40,7 @@ func (r Route) validEAC() bool {
 }
 func receiptBinding(p Principal, r Route, a entitlement) string {
 	// Allow credential renewal, but never cross an IAM binding epoch or reroute a lookup.
-	return digest([]any{p.Tenant, p.Application, p.Subject, p.Agent, r, a.Epoch})
+	return digest([]any{p.Tenant, p.Application, p.Subject, p.Agent, r, a.Epoch, a.Mode, a.Owner, a.Grant})
 }
 
 type businessReceipt struct {

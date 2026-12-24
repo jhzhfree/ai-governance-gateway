@@ -36,7 +36,7 @@ GET /api/v1/security/proxy/controls 返回 application_id、policy_version 及�
 业务助手请求研究助手整理维护方案。注册表为 research 配置固定 caller_agent_id、目标标识、服务端点及专用上游凭证。调用方必须与证书映射中的 Agent 一致，调用方标识与目标标识不得相同。IAM 绑定 proxy:agent:research 并要求 DPoP。业务系统只提交别名、执行号和文本。
 
 ```json
-{"tool_id":"research","execution_id":"maintenance-review-001","text":"整理维护窗口和回退步骤"}
+{"execution_mode":"autonomous","tool_id":"research","execution_id":"maintenance-review-001","text":"整理维护窗口和回退步骤"}
 ```
 
 审批人核对申请主体、目标、路由版本及内容摘要。网关在兑换时再次在线验证权限，向指定端点发送 A2A message/send，仅交付文本。调用方令牌和 DPoP 证明不会传给研究助手。端点和目标的对应关系由部署方核验。此流程仅约束网关的一跳，目标服务后续调用、异步任务及跨服务循环检测仍需独立控制。

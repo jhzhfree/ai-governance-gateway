@@ -58,7 +58,7 @@ func TestRouteControlBoundaries(t *testing.T) {
 	var assignment atomic.Value
 	assignment.Store("group:1")
 	iam := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		respond(w, entitlement{Assignment: assignment.Load().(string), Active: true, Application: "app", Subject: "owner", Agent: "worker", Scope: scope, Revision: 1, Epoch: "epoch", Credential: "cred", Method: "DPOP"})
+		respond(w, entitlement{Mode: "autonomous", Assignment: assignment.Load().(string), Active: true, Application: "app", Subject: "owner", Agent: "worker", Scope: scope, Revision: 1, Epoch: "epoch", Credential: "cred", Method: "DPOP"})
 	}))
 	defer iam.Close()
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -89,7 +89,7 @@ func TestRouteControlBoundaries(t *testing.T) {
 	}
 	bearer := httptest.NewRequest("POST", base+"proxy", nil)
 	bearer.Header.Set("Authorization", "Bearer agk_fixture")
-	if _, status := s.registry.verify(t.Context(), bearer, worker, s.registry.Routes[0]); status != 401 {
+	if _, status := s.registry.verify(t.Context(), bearer, worker, s.registry.Routes[0], "test"); status != 401 {
 		t.Fatal(status)
 	}
 	stale := change(0, true)
@@ -106,7 +106,7 @@ func TestRouteControlBoundaries(t *testing.T) {
 		return d
 	}
 	approve := func(id string) Request {
-		q := Request{Tool: "research", Text: "research", Execution: id}
+		q := Request{Mode: "autonomous", Tool: "research", Text: "research", Execution: id}
 		d := proxy(q)
 		if d.Decision != "APPROVAL" || call("admin", "approvals/"+d.Approval+"/approve", Request{}).Code != 200 {
 			t.Fatal(d)
@@ -170,7 +170,7 @@ func TestRouteControlBoundaries(t *testing.T) {
 		t.Fatal(live)
 	}
 	limit("publisher", "publish", 4, id, 0, 409)
-	if d := proxy(Request{Tool: "research", Text: "中文本", Execution: "size"}); d.Reason != "ROUTE_INPUT_LIMIT" {
+	if d := proxy(Request{Mode: "autonomous", Tool: "research", Text: "中文本", Execution: "size"}); d.Reason != "ROUTE_INPUT_LIMIT" {
 		t.Fatal(d)
 	}
 	revert := limit("publisher", "rollback", 5, "", 0, 200)
@@ -200,7 +200,7 @@ func TestRouteControlBoundaries(t *testing.T) {
 	if a, b := <-codes, <-codes; !((a == 200 && b == 409) || (a == 409 && b == 200)) {
 		t.Fatal("concurrent publish", a, b)
 	}
-	prior := Request{Tool: "research", Text: "draft", Execution: "rules-only"}
+	prior := Request{Mode: "autonomous", Tool: "research", Text: "draft", Execution: "rules-only"}
 	prior.Approval = proxy(prior).Approval
 	if prior.Approval == "" || call("admin", "approvals/"+prior.Approval+"/approve", Request{}).Code != 200 {
 		t.Fatal("missing prior approval")
@@ -214,7 +214,7 @@ func TestRouteControlBoundaries(t *testing.T) {
 	if got := proxy(prior); got.Reason != "INVALID_GRANT" {
 		t.Fatal("rule publication revived prior approval", got)
 	}
-	if got := proxy(Request{Tool: "research", Text: "Research", Execution: "content"}); got.Reason != "ROUTE_TERM" {
+	if got := proxy(Request{Mode: "autonomous", Tool: "research", Text: "Research", Execution: "content"}); got.Reason != "ROUTE_TERM" {
 		t.Fatal(got)
 	}
 	revert = limit("publisher", "rollback", 10, "", 0, 200)

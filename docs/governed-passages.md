@@ -21,7 +21,7 @@
 调用方使用 POST /api/v1/security/proxy，每次读取使用新执行号。请求只包含工具别名、执行号和 1 至 80 字符的关键词，不传用户、权限标签、知识库、地址或授权参数。实际路径由网关注册表指定。
 
 ```json
-{"tool_id":"passages","execution_id":"read-001","text":"维护"}
+{"execution_mode":"autonomous","tool_id":"passages","execution_id":"read-001","text":"维护"}
 ```
 
 网关将关键词发送至 AKB 的 POST /api/knowledge/agent/passages。AKB 按当前知识库、来源、版本、文档和片段状态筛选。文档须为 READY，其余对象须为 ACTIVE。来源和片段各自有标签时，两层均需命中。未绑定有效主体时，即使公开片段也不可见。

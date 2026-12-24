@@ -1,0 +1,23 @@
+{
+  "tenant_id": "demo",
+  "spiffe_id": "spiffe://demo.local/analyst",
+  "local_subject": "analyst",
+  "agent_id": "11111111-1111-1111-1111-111111111111",
+  "app_id": "22222222-2222-2222-2222-222222222222",
+  "verify_url": "https://iam.example.org/api/v1/verify",
+  "audience": "https://gateway.example.org/api/v1/security/proxy",
+  "operations": [
+    {
+      "kind": "api", "alias": "orders", "execution_mode": "on_behalf_of",
+      "endpoint": "https://erp.example.org/agent/orders/summary",
+      "target": "order-summary", "resource": "orders", "version": "1",
+      "action": "read", "sensitive": true, "arguments": {"state": ["new", "open"]}
+    },
+    {
+      "kind": "mcp", "alias": "search", "execution_mode": "autonomous",
+      "endpoint": "https://tools.example.org/mcp",
+      "target": "searchDocs", "resource": "manuals", "version": "1",
+      "action": "read", "arguments": {"topic": ["public"]}
+    }
+  ]
+}

@@ -73,7 +73,7 @@ func TestPassageRouteRequiresDeviceAndSeparateGatewayKey(t *testing.T) {
 	}
 	req := httptest.NewRequest("POST", "/", nil)
 	req.Header.Set("Authorization", "Bearer agk_test")
-	if _, status := s.registry.verify(t.Context(), req, Principal{}, r); status != 401 {
+	if _, status := s.registry.verify(t.Context(), req, Principal{}, r, "test"); status != 401 {
 		t.Fatal("expected DPoP enforcement")
 	}
 	r.Resource = "kb:6"

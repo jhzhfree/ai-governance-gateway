@@ -31,6 +31,7 @@ type Tool struct {
 	Sensitive bool                `json:"sensitive"`
 }
 type Request struct {
+	Mode      string            `json:"execution_mode,omitempty"`
 	Operation string            `json:"operation,omitempty"`
 	Text      string            `json:"text,omitempty"`
 	Tool      string            `json:"tool_id,omitempty"`

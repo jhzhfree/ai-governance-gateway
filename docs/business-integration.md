@@ -34,13 +34,13 @@ EAC 配置启用 RequireProof 的专属实例、业务账号及已发布的 desk
 ### 24.1 提交申请
 
 ```json
-{"tool_id":"ticket","execution_id":"job-01","arguments":{"title":"maintenance"}}
+{"execution_mode":"autonomous","tool_id":"ticket","execution_id":"job-01","arguments":{"title":"maintenance"}}
 ```
 
 返回 APPROVAL 时保存 approval_id，界面显示“等待网关审批”。独立审批人先核对工单原文与审批摘要，再用审批证书向 /api/v1/security/approvals/{id}/approve 提交 POST，正文为 {}。审批有效期至多再延续 60 秒且不超过原期限。通过后原调用者按原参数提交一次，示例占位符须替换。
 
 ```json
-{"tool_id":"ticket","execution_id":"job-01","arguments":{"title":"maintenance"},"approval_id":"<approval_id>"}
+{"execution_mode":"autonomous","tool_id":"ticket","execution_id":"job-01","arguments":{"title":"maintenance"},"approval_id":"<approval_id>"}
 ```
 
 网关在同一数据库事务内兑换审批、占用执行号、建立回执记录并写审计，提交后才向 EAC 发出 POST /v1/call/desk/submit。执行阶段的 decision_id 用作 Idempotency-Key。审批阶段的决策号不可用于对账。EAC 可独立要求业务审批，网关审批不会绕过它。
@@ -48,7 +48,7 @@ EAC 配置启用 RequireProof 的专属实例、业务账号及已发布的 desk
 ### 24.2 回执丢失或业务未完成
 
 ```json
-{"tool_id":"ticket","execution_id":"job-01","operation":"status"}
+{"execution_mode":"autonomous","tool_id":"ticket","execution_id":"job-01","operation":"status"}
 ```
 
 查单省略正文参数和审批号。网关重新验证身份和策略，按租户、应用、主体、Agent、路由和 IAM 绑定代次核对原记录。查单只调用 GET /v1/receipt/desk/submit，沿用原幂等键。EAC 核对实例、工具、授权、账号、委派及发布版本，必要时向工单系统查询原交易。
@@ -106,7 +106,7 @@ OPA 1.4.2 单独加载工单样例验证，允许登记的 analyst 并拒绝其�
 
 ## 27. Octop 任务恢复与知识来源
 
-试点以一个用户、一个 Agent、一个维护线程为执行边界。Octop 通过可选插件 governed-operations 注册两个工具。管理员先配置受信运行环境，在 Octop 中显式启用插件，再为指定用户绑定独立的 IAM 身份和 AKB 会话。其他用户或 Agent 即使能看到工具名也不能通过绑定校验。
+试点以一个用户、一个 Agent、一个维护线程为执行边界。Octop（AI-Tagent）通过可选插件 governed-operations 注册工单和知识工具，V2.3 增加业务操作。管理员先配置受信运行环境，在 Octop 中显式启用插件，再为指定用户绑定独立的 IAM 身份和 AKB 会话。其他用户或 Agent 即使能看到工具名也不能通过绑定校验。
 
 ### 27.1 从申请到恢复
 

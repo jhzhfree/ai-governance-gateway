@@ -699,6 +699,28 @@
                       },
                       "scope": {
                         "type": "string"
+                      },
+                      "execution_mode": {
+                        "type": "string",
+                        "enum": [
+                          "autonomous",
+                          "on_behalf_of"
+                        ]
+                      },
+                      "mandatory": {
+                        "type": "boolean"
+                      },
+                      "route_hash": {
+                        "type": "string"
+                      },
+                      "resource": {
+                        "type": "string"
+                      },
+                      "action": {
+                        "type": "string"
+                      },
+                      "version": {
+                        "type": "string"
                       }
                     }
                   }
@@ -1095,7 +1117,8 @@
         "type": "object",
         "required": [
           "tool_id",
-          "execution_id"
+          "execution_id",
+          "execution_mode"
         ],
         "additionalProperties": false,
         "properties": {
@@ -1106,7 +1129,8 @@
           "execution_id": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 128
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
           },
           "approval_id": {
             "type": "string"
@@ -1119,7 +1143,7 @@
           },
           "text": {
             "type": "string",
-            "description": "Required for LLM, agent and AKB passage routes. AKB accepts a keyword of 1–80 characters without arguments and returns a JSON array encoded in output. Other MCP routes accept arguments."
+            "description": "Required for LLM, agent and AKB passage routes. AKB accepts a keyword of 1–80 characters without arguments and returns a JSON array encoded in output. Other MCP routes accept arguments. Registered API operations accept string arguments only."
           },
           "operation": {
             "type": "string",
@@ -1127,6 +1151,13 @@
               "status"
             ],
             "description": "EAC only. Query the original execution without dispatching a write."
+          },
+          "execution_mode": {
+            "type": "string",
+            "enum": [
+              "autonomous",
+              "on_behalf_of"
+            ]
           }
         },
         "if": {

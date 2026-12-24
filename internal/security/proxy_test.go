@@ -59,15 +59,15 @@ func TestProxyRequiresFreshGrant(t *testing.T) {
 	var revoked atomic.Bool
 	iam := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		checks.Add(1)
-		var input map[string]string
-		if json.NewDecoder(r.Body).Decode(&input) != nil || input["gateway_scope"] != "proxy:llm:chat" || r.Header.Get("X-App-Secret") != "app-secret" {
+		var input map[string]any
+		if json.NewDecoder(r.Body).Decode(&input) != nil || input["execution_mode"] != "autonomous" || input["execution_id"] == "" || input["gateway_scope"] != "proxy:llm:chat" || r.Header.Get("X-App-Secret") != "app-secret" {
 			t.Error("invalid verification request")
 		}
 		if revoked.Load() {
 			w.WriteHeader(401)
 			return
 		}
-		respond(w, entitlement{Active: true, Application: "app", Subject: "owner", Agent: "worker", Scope: "proxy:llm:chat", Revision: 1, Epoch: "one", Credential: "cred", Method: "API_KEY"})
+		respond(w, entitlement{Mode: "autonomous", Active: true, Application: "app", Subject: "owner", Agent: "worker", Scope: "proxy:llm:chat", Revision: 1, Epoch: "one", Credential: "cred", Method: "API_KEY"})
 	}))
 	defer iam.Close()
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -91,7 +91,7 @@ func TestProxyRequiresFreshGrant(t *testing.T) {
 		t.Fatal(err)
 	}
 	invoke := func(id, text string, status int, want string) {
-		body, _ := json.Marshal(Request{Tool: "chat", Execution: id, Text: text})
+		body, _ := json.Marshal(Request{Mode: "autonomous", Tool: "chat", Execution: id, Text: text})
 		r := httptest.NewRequest("POST", base+"proxy", bytes.NewReader(body))
 		uri, _ := url.Parse("spiffe://demo/worker")
 		cert := &x509.Certificate{URIs: []*url.URL{uri}}
@@ -118,5 +118,41 @@ func TestProxyRequiresFreshGrant(t *testing.T) {
 	invoke("four", "hello", 403, "")
 	if calls.Load() != 2 || checks.Load() != 5 {
 		t.Fatal("unexpected dispatch or cached authorization")
+	}
+}
+
+func TestBusinessAPIIdentityBoundary(t *testing.T) {
+	var calls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		calls.Add(1)
+		if req.Header.Get("X-Agent-Id") != "actor" || req.Header.Get("X-On-Behalf-Of") != "user" ||
+			req.Header.Get("Authorization") != "Bearer upstream" || req.Header.Get("X-Execution-Mode") != "on_behalf_of" ||
+			req.Header.Get("Idempotency-Key") != "decision" || req.Header.Get("DPoP") != "" {
+			t.Error("unexpected identity")
+		}
+		w.Write([]byte(`{"output":"ok"}`))
+	}))
+	defer upstream.Close()
+	r := Route{Kind: "api", Alias: "orders", Mode: "on_behalf_of", Endpoint: upstream.URL, Resource: "orders", Action: "read", Version: "1", Target: "orders", TokenEnv: "SEC_UPSTREAM_API"}
+	s := Service{}
+	raw, _ := json.Marshal(Registry{VerifyURL: "https://iam.invalid", Application: "app", Audience: "https://gateway.invalid", Routes: []Route{r}})
+	if err := s.WithRegistry(raw, func(string) string { return "upstream" }); err != nil {
+		t.Fatal(err)
+	}
+	r = s.registry.Routes[0]
+	if !r.Mandatory {
+		t.Fatal("missing protection requirement")
+	}
+	hash := s.registry.fingerprint(Principal{}, r)
+	r.actor, r.owner = "actor", "user"
+	if result, ok := s.registry.send(t.Context(), r, Request{}, "decision"); !ok || result != "ok" || calls.Load() != 1 {
+		t.Fatal(result)
+	}
+	if _, ok := r.extract([]byte(`{"output":"ok","debug":"private"}`), ""); ok {
+		t.Fatal("unregistered output fields")
+	}
+	r.Endpoint += "/different"
+	if hash == s.registry.fingerprint(Principal{}, r) {
+		t.Fatal("changed target retained prior evidence")
 	}
 }

@@ -9,6 +9,11 @@ import (
 // Only audit storage receives these fields. Neither responses nor approval
 // bindings need the request size or publication metadata.
 type policyEvidence struct {
+	Mode         string `json:"execution_mode,omitempty"`
+	Task         string `json:"execution_id,omitempty"`
+	Owner        string `json:"on_behalf_of,omitempty"`
+	Grant        string `json:"delegation_id,omitempty"`
+	Protection   string `json:"protection_id,omitempty"`
 	RulesChanged bool   `json:"rules_changed,omitempty"`
 	Application  string `json:"application_id"`
 	Scope        string `json:"scope"`

@@ -132,14 +132,18 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(403)
 			return
 		}
-		plainMCP := route.Kind == "mcp" && route.AKB == nil
+		if q.Mode != route.Mode {
+			w.WriteHeader(403)
+			return
+		}
+		plainMCP := route.Kind == "api" || route.Kind == "mcp" && route.AKB == nil
 		if r.URL.RawQuery != "" || q.Action != "" || q.Resource != "" || q.Version != "" || q.Execution == "" || len(q.Execution) > 128 ||
 			(route.AKB != nil && (len([]rune(q.Text)) > 80 || q.Args != nil)) || (plainMCP && q.Text != "") || (!plainMCP && (strings.TrimSpace(q.Text) == "" || len(q.Args) > 0)) {
 			w.WriteHeader(400)
 			return
 		}
 		var status int
-		access, status = s.registry.verify(ctx, r, p, route)
+		access, status = s.registry.verify(ctx, r, p, route, q.Execution)
 		if status != 0 {
 			w.WriteHeader(status)
 			return
@@ -241,7 +245,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		} else if d.Decision == "APPROVAL" {
 			err = tx.QueryRow(ctx, `INSERT INTO sec_approval AS a(id,tenant,subject,execution,binding,policy,summary,state) VALUES($1,$2,$3,$4,$5,$6,$7,'pending')
- ON CONFLICT(tenant,subject,execution) DO UPDATE SET binding=a.binding WHERE a.binding=excluded.binding AND a.state IN ('pending','approved') AND a.expires>clock_timestamp() RETURNING id`, rand.Text(), p.Tenant, p.Subject, q.Execution, binding, s.policy, map[string]any{"application": p.Application, "agent": p.Agent, "tool": q.Tool, "version": q.Version, "resource": q.Resource, "action": q.Action, "delegate": route.delegateTarget(), "route_revision": state.Revision, "arguments_hash": digest([]any{q.Args, q.Text})}).Scan(&d.Approval)
+ ON CONFLICT(tenant,subject,execution) DO UPDATE SET binding=a.binding WHERE a.binding=excluded.binding AND a.state IN ('pending','approved') AND a.expires>clock_timestamp() RETURNING id`, rand.Text(), p.Tenant, p.Subject, q.Execution, binding, s.policy, map[string]any{"application": p.Application, "agent": p.Agent, "tool": q.Tool, "version": q.Version, "resource": q.Resource, "action": q.Action, "execution_mode": q.Mode, "on_behalf_of": access.Owner, "delegation_id": access.Grant, "protection_id": access.Evidence, "delegate": route.delegateTarget(), "route_revision": state.Revision, "arguments_hash": digest([]any{q.Args, q.Text})}).Scan(&d.Approval)
 		}
 	default:
 		parts := strings.Split(path, "/")
@@ -284,8 +288,8 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var evidence *policyEvidence
-	if path == "proxy" && q.Text != "" {
-		evidence = &policyEvidence{Application: p.Application, Scope: stage, Revision: state.Revision, Limit: state.Limit, Bytes: len(q.Text)}
+	if path == "proxy" {
+		evidence = &policyEvidence{Mode: access.Mode, Task: q.Execution, Owner: access.Owner, Grant: access.Grant, Protection: access.Evidence, Application: p.Application, Scope: stage, Revision: state.Revision, Limit: state.Limit, Bytes: len(q.Text)}
 	}
 	if err != nil || recordEvidence(ctx, tx, p, stage, d, evidence) != nil || tx.Commit(ctx) != nil {
 		w.WriteHeader(503)
@@ -296,6 +300,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.exchangeReceipt(w, r.Context(), p, route, q, d.ID)
 			return
 		}
+		route.actor, route.owner = p.Agent, access.Owner
 		s.forward(w, r.Context(), p, route, q, d, state.Revision)
 		return
 	}
@@ -317,10 +322,10 @@ func (s *Service) get(ctx context.Context, w http.ResponseWriter, p Principal, p
 	var err error
 	switch {
 	case path == "proxy/routes" && s.registry != nil:
-		catalog := []map[string]string{}
+		catalog := []map[string]any{}
 		for _, r := range s.registry.Routes {
 			if _, ok := s.registry.find(p, r.Alias); ok {
-				catalog = append(catalog, map[string]string{"alias": r.Alias, "kind": r.Kind, "scope": r.scope()})
+				catalog = append(catalog, map[string]any{"alias": r.Alias, "kind": r.Kind, "scope": r.scope(), "execution_mode": r.Mode, "mandatory": r.Mandatory, "route_hash": s.registry.fingerprint(p, r), "resource": r.Resource, "action": r.Action, "version": r.Version})
 			}
 		}
 		respond(w, catalog)

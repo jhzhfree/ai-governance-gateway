@@ -9,6 +9,7 @@
 | 路由 | 上游协议 | 本版边界 |
 |---|---|---|
 | llm | OpenAI Chat Completions | 单条用户文本、非流式、最多 512 个输出 token |
+| api | 固定 HTTPS POST | 字符串枚举参数与单一 output 字段，必须登记并复核防护范围 |
 | mcp | JSON-RPC tools/call | 适用于已处理会话的工具适配器，字符串枚举参数，仅接收 JSON 文本结果 |
 | mcp + eac | [EAC REST 适配](business-integration.md) | 固定工作负载、审批写入与按原执行号查单 |
 | agent | A2A message/send | 最多三个预设目标，逐次检查 Message 文本，强制审批 |
@@ -21,7 +22,7 @@ AKB 正文使用独立的 [受控知识片段检索](governed-passages.md) 路�
 
 启用代理前必须执行迁移至 006。Agent 路由需设置 caller_agent_id 并使用 DPoP。停用、审批失效及升级步骤见[路由管控](route-controls.md)。
 
-1. 在 Agent IAM 执行 Flyway 迁移至 V3，参照[接入手册](https://github.com/jhzhfree/agent-iam/blob/feat/agent-guardrails-v1/docs/zh-CN/gateway-access.md)配置应用、代理范围和凭证。应用资源、registry 的 audience、DPoP 的 htu 均须匹配对外 POST /api/v1/security/proxy 的完整 URL。
+1. 在 Agent IAM 执行 Flyway 迁移至 V7，参照[接入手册](https://github.com/jhzhfree/agent-iam/blob/feat/agent-guardrails-v1/docs/zh-CN/gateway-access.md)配置应用、代理范围和凭证。应用资源、registry 的 audience、DPoP 的 htu 均须匹配对外 POST /api/v1/security/proxy 的完整 URL。
 2. 配置 AIGW_DATABASE_URL 并执行 `go run ./cmd/guardrails migrate`。002 增加执行号唯一约束。按[基础部署](guardrails.md)提供 SEC_CERT、SEC_KEY、SEC_CLIENT_CA 及 SEC_LISTEN。显式设置 SEC_REGISTRY 为[路由文件](../deploy/security/registry.example.json)的路径，SEC_POLICY 为[证书授权映射](../deploy/security/proxy-policy.example.json)的路径。未设置 SEC_REGISTRY 时不开启此功能。当前每个实例只有一个 IAM 应用，按租户隔离部署。
 3. 替换示例中的测试 UUID、域名、URI SAN、端点和资源。工具标识为 proxy:类型:别名，资源、版本、操作需同时匹配。LLM 与 Agent 不接收工具参数。MCP 仅接收列出的必填枚举。将应用校验密钥注入 SEC_IAM_SECRET，为每个后端独立设置 SEC_UPSTREAM_ 开头的凭证变量。示例共用的测试凭证仅供回环模拟。正式部署启用 HTTPS、独立上游凭证与出口限制。客户端不能指定上游、认证头、价格或模型。
 4. 运行 `go run ./cmd/guardrails`。已有 Compose 演示默认没有挂载注册表；若使用 OPA 需另行允许对应的 proxy 工具并同步版本。示例 OPA 仅允许原有两个工具。容器中的回环地址只指向本网络命名空间。
@@ -30,13 +31,13 @@ AKB 正文使用独立的 [受控知识片段检索](governed-passages.md) 路�
 以下为三个独立请求体，执行号每次业务操作应唯一。
 
 ```json
-{"tool_id":"chat","execution_id":"job-001","text":"总结本周进度"}
+{"execution_mode":"autonomous","tool_id":"chat","execution_id":"job-001","text":"总结本周进度"}
 ```
 ```json
-{"tool_id":"search","execution_id":"job-002","arguments":{"topic":"docs"}}
+{"execution_mode":"autonomous","tool_id":"search","execution_id":"job-002","arguments":{"topic":"docs"}}
 ```
 ```json
-{"tool_id":"research","execution_id":"job-003","text":"整理公开资料"}
+{"execution_mode":"autonomous","tool_id":"research","execution_id":"job-003","text":"整理公开资料"}
 ```
 
 只有 ALLOW 且有 output 时才交付文本。APPROVAL 时由另一主体复核，随后在原请求中加入 approval_id 再次提交。审批绑定调用内容、证书映射、IAM 凭证 ID、绑定版本和路由策略版本。修改文本或参数、换凭证或改策略均需重新申请。每次提交均在线校验，无正向授权缓存。IAM 异常拒绝请求，审计提交失败不发送上游。

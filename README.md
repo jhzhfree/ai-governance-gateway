@@ -1,5 +1,7 @@
 # ai-governance-gateway
 
+[执行模式、业务工具配置与强制防护验收](docs/execution.md) · [接入清单样例](deploy/security/business-tools.example.json)
+
 [AI 安全护栏与 Agent 行为治理 · 开发版](docs/guardrails.md) 提供独立服务、控制台、模型拦截和工具执行 SDK。
 
 [统一代理与 Agent IAM 在线授权](docs/unified-proxy.md) 支持模型、MCP 工具和 Agent 文本调用。
