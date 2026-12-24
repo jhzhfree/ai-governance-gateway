@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Agent Security",
-    "version": "0.7.0"
+    "version": "0.8.0"
   },
   "servers": [
     {
@@ -902,6 +902,93 @@
         },
         "description": "Read the current revision and policy via GET /proxy/controls. A rollback creates a draft using the previous limit. Publication requires a different administrator subject and advances the route revision."
       }
+    },
+    "/audit/trends": {
+      "get": {
+        "summary": "Tenant audit event counts by UTC day, including today",
+        "responses": {
+          "200": {
+            "description": "Aggregates from stored audit events",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "minItems": 7,
+                  "maxItems": 7,
+                  "items": {
+                    "$ref": "#/components/schemas/RiskDay"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not available to this identity"
+          },
+          "503": {
+            "description": "Storage unavailable"
+          }
+        }
+      }
+    },
+    "/proxy/limits/preview": {
+      "post": {
+        "summary": "Compare text limits on historical request sizes without dispatch",
+        "parameters": [
+          {
+            "name": "X-Security-Request",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Aggregates from stored audit events",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviewResult"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires reviewer and route_admin"
+          },
+          "503": {
+            "description": "Control storage unavailable"
+          },
+          "400": {
+            "description": "Invalid preview request"
+          },
+          "404": {
+            "description": "Unknown or unsupported route"
+          },
+          "409": {
+            "description": "Stale policy or revision"
+          },
+          "415": {
+            "description": "Expected application/json and X-Security-Request header set to 1"
+          }
+        },
+        "description": "Last 168 hours, up to 10000 recent samples for the tenant, application and route. Counts include approval requests and redemptions. Returns up to ten instrumented publications across the retained history."
+      }
     }
   },
   "components": {
@@ -1410,6 +1497,199 @@
             }
           }
         ]
+      },
+      "RiskDay": {
+        "type": "object",
+        "required": [
+          "day",
+          "total",
+          "blocked",
+          "approvals",
+          "oversized",
+          "sensitive",
+          "injections"
+        ],
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date"
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "blocked": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "approvals": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "oversized": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "sensitive": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "injections": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "PreviewRequest": {
+        "type": "object",
+        "required": [
+          "scope",
+          "revision",
+          "policy_version",
+          "input_limit"
+        ],
+        "properties": {
+          "scope": {
+            "type": "string",
+            "minLength": 1
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "policy_version": {
+            "type": "string",
+            "minLength": 1
+          },
+          "input_limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65536,
+            "description": "UTF-8 bytes in the decoded text field"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Publication": {
+        "type": "object",
+        "required": [
+          "created",
+          "actor",
+          "change"
+        ],
+        "properties": {
+          "created": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "actor": {
+            "type": "string",
+            "minLength": 1
+          },
+          "change": {
+            "type": "object",
+            "required": [
+              "application_id",
+              "scope",
+              "revision",
+              "input_limit",
+              "previous_limit",
+              "author",
+              "rollback"
+            ],
+            "properties": {
+              "application_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "scope": {
+                "type": "string",
+                "minLength": 1
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "input_limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65536,
+                "description": "UTF-8 bytes in the decoded text field"
+              },
+              "previous_limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65536,
+                "description": "UTF-8 bytes in the decoded text field"
+              },
+              "author": {
+                "type": "string",
+                "minLength": 1
+              },
+              "rollback": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      },
+      "PreviewResult": {
+        "type": "object",
+        "required": [
+          "revision",
+          "current_limit",
+          "candidate_limit",
+          "samples",
+          "truncated",
+          "current_hits",
+          "candidate_hits",
+          "history"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "current_limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65536,
+            "description": "UTF-8 bytes in the decoded text field"
+          },
+          "candidate_limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65536,
+            "description": "UTF-8 bytes in the decoded text field"
+          },
+          "samples": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "current_hits": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "candidate_hits": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "history": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "$ref": "#/components/schemas/Publication"
+            }
+          }
+        },
+        "additionalProperties": false
       }
     }
   }

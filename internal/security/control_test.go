@@ -207,6 +207,34 @@ func TestRouteControlBoundaries(t *testing.T) {
 	if active.Limit != 15 || active.Revision != 9 || active.Draft == nil || active.Draft.ID != pending.Draft.ID {
 		t.Fatal("publication not rolled back", active)
 	}
+	const previewPath = "proxy/limits/preview"
+	query := map[string]any{"scope": scope, "policy_version": s.policy, "input_limit": 8, "revision": 9}
+	if call("viewer", previewPath, query).Code != 403 || call("other", previewPath, query).Code != 404 {
+		t.Fatal("preview access")
+	}
+	var stats struct {
+		Samples   int
+		Current   int `json:"current_hits"`
+		Candidate int `json:"candidate_hits"`
+		History   []struct{ Change policyEvidence }
+	}
+	w = call("admin", previewPath, query)
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &stats) != nil || stats.Samples == 0 || stats.Current != 0 || stats.Candidate != 1 || len(stats.History) != 3 || stats.History[0].Change.Limit != 15 || !stats.History[1].Change.Rollback || bytes.Contains(w.Body.Bytes(), []byte("中文本")) {
+		t.Fatal(w.Code, w.Body)
+	}
+	query["revision"] = 8
+	if call("admin", previewPath, query).Code != 409 {
+		t.Fatal("stale simulation")
+	}
+	var days []struct{ Oversized, Total int }
+	w = call("viewer", "audit/trends", nil)
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &days) != nil || len(days) != 7 || days[6].Oversized+days[5].Oversized != 1 {
+		t.Fatal(w.Code, w.Body)
+	}
+	w = call("other", "audit/trends", nil)
+	if json.Unmarshal(w.Body.Bytes(), &days) != nil || len(days) != 7 || days[6].Total != 0 {
+		t.Fatal(w.Body)
+	}
 	guard := ModelGuard{Pool: db}
 	if ok, err := guard.Check(t.Context(), "t", "app", "example", "output", "person＠exa", "mple.org"); err != nil || ok {
 		t.Fatal(ok, err)

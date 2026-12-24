@@ -22,6 +22,10 @@ dialog{border:1px solid #cad7df;border-radius:14px;width:min(92%,540px);padding:
 #chains details{padding:9px;border-bottom:1px solid #d7e2e8;overflow-wrap:anywhere}
 #chains summary{cursor:pointer;color:#00685f}
 #riskStats{display:block;margin:15px 0;color:#17586a}
+#trendRows meter{width:100px;margin-right:10px;vertical-align:middle}
+#trendRows td{padding:5px 10px}
+#impact{width:min(92%,750px);overflow:auto}
+#comparison{margin:14px 0;padding:15px;border-radius:8px;background:#e9f5f4;color:#12534c}
 </style>
 <header><div><svg viewBox="0 0 32 34" fill="none" stroke="#52dec7" stroke-width="2.6"><path d="M16 2L29 7V16Q29 25 16 32Q3 25 3 16V7Z"/><path d="M9 16l5 5 9-10"/></svg><b>AI 安全护栏</b><span id="identity">正在验证身份</span></div></header>
 <main><h1>Agent 行为治理</h1><p id="version"></p>
@@ -33,7 +37,8 @@ dialog{border:1px solid #cad7df;border-radius:14px;width:min(92%,540px);padding:
 <button class="primary" id="run">运行检测</button></article>
 <article><h2>策略决策</h2><output id="decision">等待检测</output><p id="reason">检测完成后显示风险等级、命中类型与决策编号。</p><pre id="detail"></pre></article></div></section>
 <section id="policy" hidden><article><h2>当前证书绑定的身份与工具权限</h2><pre id="rules"></pre></article></section>
-<section id="events" hidden><article><div class="row"><b>最近 100 条风险与操作记录</b><select id="auditFilter" aria-label="审计筛选"><option value="all">全部事件</option><option value="result">代理返回检查</option><option value="block">已拦截</option></select><button id="refresh">刷新</button></div><b id="riskStats"></b><h2>代理调用链</h2><div id="chains"></div><p>仅显示最近 100 条记录中的阶段，缺少结果时请核对上游。</p><table><thead><tr><th>时间</th><th>主体</th><th>阶段</th><th>决策</th><th>风险</th><th>原因</th><th>审批</th></tr></thead><tbody id="rows"></tbody></table></article></section>
+<section id="events" hidden><article><h2>近七日风险趋势 · UTC</h2><p>按租户统计审计事件，今天仅计至查询时刻。条形表示拦截占比，各原因可能与拦截数重叠。</p>
+<table><thead><tr><th>日期</th><th>全部</th><th>拦截</th><th>要求审批</th><th>输入超限</th><th>敏感信息</th><th>注入</th></tr></thead><tbody id="trendRows"></tbody></table></article><article><div class="row"><b>最近 100 条风险与操作记录</b><select id="auditFilter" aria-label="审计筛选"><option value="all">全部事件</option><option value="result">代理返回检查</option><option value="block">已拦截</option></select><button id="refresh">刷新</button></div><b id="riskStats"></b><h2>代理调用链</h2><div id="chains"></div><p>仅显示最近 100 条记录中的阶段，缺少结果时请核对上游。</p><table><thead><tr><th>时间</th><th>主体</th><th>阶段</th><th>决策</th><th>风险</th><th>原因</th><th>审批</th></tr></thead><tbody id="rows"></tbody></table></article></section>
 <section id="ledger" hidden><article>
 <div class="row"><h2>业务回执</h2><select id="filter" aria-label="回执状态"><option value="all">全部状态</option><option value="open">待核实与处理中</option><option value="failed">未成功</option><option value="done">已成功</option></select>
 <button id="reload">刷新台账</button></div>
@@ -49,6 +54,12 @@ dialog{border:1px solid #cad7df;border-radius:14px;width:min(92%,540px);padding:
 <table><thead><tr><th>作用域</th><th>当前上限</th><th>版本</th><th>变更</th></tr></thead><tbody id="limitRows"></tbody></table>
 </article></section>
 <p role="alert" id="notice"></p>
+<dialog id="impact"><form method="dialog"><div class="row"><h2>上限模拟与发布历史</h2><button>关闭</button></div></form>
+<b id="impactScope"></b><div id="comparison"></div>
+<p>仅按近 168 小时记录的 UTF-8 字节数比较，含审批与兑换请求。超限次数不等于实际拦截数。</p>
+<h2>最近 10 次有记录的发布</h2>
+<table><thead><tr><th>时间</th><th>版本</th><th>变更（字节）</th><th>提交人</th><th>发布人</th></tr></thead><tbody id="publications"></tbody></table>
+</dialog>
 <dialog id="review"><h2>审批详情</h2><pre id="summary"></pre><div class="row"><button class="primary" id="approve">批准 60 秒内执行</button><button id="reject">拒绝</button><button id="close">关闭</button></div></dialog>
 </main>
 <script>
@@ -61,6 +72,21 @@ async function api(path,data){
 }
 window.onunhandledrejection=e=>{$('notice').textContent=e.reason.message}
 let subject
+async function preview(r,cfg,value){
+ const data=await api('proxy/limits/preview',{scope:r.scope,revision:r.revision,policy_version:cfg.policy_version,input_limit:value})
+ $('impactScope').textContent=cfg.application_id+' / '+r.scope+' · v'+data.revision
+ const change=data.candidate_hits-data.current_hits
+ const counts='当前 '+data.current_limit+' 字节超限 '+data.current_hits+' 次 → 候选 '+value+' 字节超限 '+data.candidate_hits+' 次（'+(change>0?'+':'')+change+'）'
+ $('comparison').textContent=data.samples?(data.truncated?'仅取最近 ':'样本 ')+data.samples+' 条 · '+counts:'暂无字节样本，无法估算影响'
+ const history=$('publications')
+ history.replaceChildren()
+ if(!data.history.length)history.insertRow().insertCell().textContent='暂无发布记录'
+ for(const item of data.history){
+  const row=history.insertRow(),v=item.change
+  for(const text of [new Date(item.created).toLocaleString(),v.revision,(v.rollback?'回滚 ':'')+v.previous_limit+' → '+v.input_limit,v.author,item.actor])row.insertCell().textContent=text
+ }
+ $('impact').showModal()
+}
 function renderLimit(r,cfg){
  if(!r.input_limit)return
  const row=$('limitRows').insertRow()
@@ -79,6 +105,16 @@ function renderLimit(r,cfg){
   }
   cell.append(btn)
  }
+ const simulate=document.createElement('button')
+ simulate.textContent='模拟与历史'
+ simulate.onclick=async()=>{
+  const field=cell.querySelector('input')
+  if(field&&!field.reportValidity())return
+  simulate.disabled=true
+  try{await preview(r,cfg,draft?.input_limit??field.valueAsNumber)}
+  finally{simulate.disabled=false}
+ }
+ cell.append(simulate)
  if(draft){
   cell.append((draft.rollback?'回滚至 ':'调整至 ')+draft.input_limit+' · '+draft.author+' ')
   const stale=draft.policy_version!==cfg.policy_version
@@ -203,7 +239,25 @@ function overview(events){
   panel.append(detail)
  }
 }
+async function trends(){
+ const rows=$('trendRows')
+ rows.replaceChildren()
+ const days=await api('audit/trends')
+ rows.replaceChildren()
+ for(const day of days){
+  const row=rows.insertRow()
+  row.insertCell().textContent=day.day
+  row.insertCell().textContent=day.total
+  const meter=document.createElement('meter')
+  meter.max=day.total||1
+  meter.value=day.blocked
+  meter.setAttribute('aria-label',day.day+' 拦截占比')
+  row.insertCell().append(meter,String(day.blocked))
+  for(const count of [day.approvals,day.oversized,day.sensitive,day.injections])row.insertCell().textContent=count
+ }
+}
 async function refresh(){
+ trends().catch(e=>{$('notice').textContent=e.message})
  const events=await api('audit/events');overview(events);$('rows').replaceChildren()
  for(const e of events){
  if($('auditFilter').value==='result'&&!e.stage.endsWith('/result'))continue

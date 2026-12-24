@@ -106,6 +106,10 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.controls(ctx, w, r, p)
 		return
 	}
+	if path == "proxy/limits/preview" {
+		s.preview(ctx, w, r, p)
+		return
+	}
 	if path == "proxy/limits" {
 		s.limits(ctx, w, r, p)
 		return
@@ -276,7 +280,11 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if err != nil || record(ctx, tx, p, stage, d) != nil || tx.Commit(ctx) != nil {
+	var evidence *policyEvidence
+	if path == "proxy" && q.Text != "" {
+		evidence = &policyEvidence{Application: p.Application, Scope: stage, Revision: state.Revision, Limit: state.Limit, Bytes: len(q.Text)}
+	}
+	if err != nil || recordEvidence(ctx, tx, p, stage, d, evidence) != nil || tx.Commit(ctx) != nil {
 		w.WriteHeader(503)
 		return
 	}
@@ -291,7 +299,14 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	respond(w, d)
 }
 func record(ctx context.Context, tx pgx.Tx, p Principal, path string, d DecisionResult) error {
-	_, err := tx.Exec(ctx, `INSERT INTO sec_event(id,tenant,actor,agent,stage,result) VALUES($1,$2,$3,$4,$5,$6)`, d.ID, p.Tenant, p.Subject, p.Agent, path, d)
+	return recordEvidence(ctx, tx, p, path, d, nil)
+}
+func recordEvidence(ctx context.Context, tx pgx.Tx, p Principal, path string, d DecisionResult, evidence *policyEvidence) error {
+	payload := struct {
+		DecisionResult
+		Evidence *policyEvidence `json:"evidence,omitempty"`
+	}{d, evidence}
+	_, err := tx.Exec(ctx, `INSERT INTO sec_event(id,tenant,actor,agent,stage,result) VALUES($1,$2,$3,$4,$5,$6)`, d.ID, p.Tenant, p.Subject, p.Agent, path, payload)
 	return err
 }
 func (s *Service) get(ctx context.Context, w http.ResponseWriter, p Principal, path string) {
@@ -315,6 +330,8 @@ func (s *Service) get(ctx context.Context, w http.ResponseWriter, p Principal, p
  SELECT d.subject,d.execution AS execution_id,d.decision_id,b.business_status,b.upstream_id AS invocation_id,b.changed_at
  FROM sec_dispatch d JOIN sec_business_receipt b USING(decision_id)
  WHERE d.tenant=$1 ORDER BY b.changed_at DESC,d.decision_id LIMIT 100) r`, p.Tenant).Scan(&data)
+	case path == "audit/trends" && p.Reviewer:
+		err = s.db.QueryRow(ctx, trendSQL, p.Tenant).Scan(&data)
 	case path == "audit/events" && p.Reviewer:
 		err = s.db.QueryRow(ctx, `SELECT coalesce(json_agg(e),'[]') FROM (SELECT created,actor,agent,stage,result FROM sec_event WHERE tenant=$1 ORDER BY created DESC LIMIT 100) e`, p.Tenant).Scan(&data)
 	case strings.HasPrefix(path, "approvals/"):

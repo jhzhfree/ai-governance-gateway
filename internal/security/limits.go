@@ -119,7 +119,11 @@ func (s *Service) limits(ctx context.Context, w http.ResponseWriter, r *http.Req
 	_, err = tx.Exec(ctx, `UPDATE sec_route_control SET input_limit=$4,previous_limit=$5,draft=$6,revision=$7,changed_at=clock_timestamp() WHERE tenant=$1 AND application=$2 AND scope=$3`, append(key, state.Limit, state.Previous, state.Draft, state.Revision)...)
 	d := DecisionResult{ID: rand.Text(), Policy: s.policy, Decision: strings.ToUpper(q.Operation), Reason: "ROUTE_LIMIT"}
 	stage := fmt.Sprintf("limits/%s/%s/v%d/%d-%d/%s", app, q.Scope, state.Revision, before, draft.Limit, draft.ID)
-	if err != nil || record(ctx, tx, p, stage, d) != nil || tx.Commit(ctx) != nil {
+	var evidence *policyEvidence
+	if q.Operation == "publish" {
+		evidence = &policyEvidence{Application: app, Scope: q.Scope, Revision: state.Revision, Limit: state.Limit, Prior: before, Author: draft.Author, Rollback: draft.Rollback}
+	}
+	if err != nil || recordEvidence(ctx, tx, p, stage, d, evidence) != nil || tx.Commit(ctx) != nil {
 		w.WriteHeader(503)
 		return
 	}
