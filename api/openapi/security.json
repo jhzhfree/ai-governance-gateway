@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Agent Security",
-    "version": "0.13.0"
+    "version": "0.14.0"
   },
   "servers": [
     {
@@ -1301,6 +1301,28 @@
                           "hits": {
                             "type": "integer",
                             "minimum": 1
+                          },
+                          "delivery": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "SENDING, SENT, RETRY, FAILED or UNKNOWN. Null if no delivery record."
+                          },
+                          "attempt": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "minimum": 1,
+                            "maximum": 3
+                          },
+                          "attempted_at": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "date-time"
                           }
                         },
                         "required": [

@@ -1,0 +1,44 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: guardrails-alerts
+spec:
+  suspend: true
+  schedule: "* * * * *"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 45
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 90
+      template:
+        spec:
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          containers:
+            - name: notify
+              image: local/guardrails:dev
+              args: ["notify"]
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 65532
+                readOnlyRootFilesystem: true
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: ["ALL"]
+              envFrom:
+                - secretRef:
+                    name: guardrails-alert-subscription
+              env:
+                - name: SSL_CERT_FILE
+                  value: /trust/ca.crt
+              volumeMounts:
+                - name: trust
+                  mountPath: /trust
+                  readOnly: true
+          volumes:
+            - name: trust
+              configMap:
+                name: guardrails-alert-ca

@@ -34,7 +34,7 @@ const incidentFilter = `(result->>'decision'='BLOCK' OR
 
 // Include five minutes before the display boundary for the first rolling counts.
 // Score by evidence, never by request content. Count before applying the page cap.
-const incidentsSQL = `
+const scoredIncidents = `
 WITH rule AS (` + riskRule + `), samples AS (
  SELECT id,created,actor,agent,stage,result->>'decision' AS decision,result->>'reason' AS reason,
         result->'evidence'->>'application_id' AS application_id,
@@ -58,7 +58,17 @@ WITH rule AS (` + riskRule + `), samples AS (
  CASE WHEN reason IN ('SECRET','PII','INJECTION','PRODUCTION_DELETE') OR hits>=(SELECT threshold FROM rule) THEN 'CRITICAL'
       WHEN decision='RECEIPT' AND reason<>'UNKNOWN' THEN 'MEDIUM' ELSE 'HIGH' END AS severity
  FROM counted WHERE created>=now()-interval '24 hours'
-), recent AS (
+), deliveries AS (
+ SELECT DISTINCT ON (stage) substr(stage,9) AS source, (result->>'attempt')::int AS attempt,
+ CASE WHEN result->>'status'='SENDING' AND created<=now()-interval '2 minutes'
+ THEN CASE WHEN (result->>'attempt')::int>=3 THEN 'UNKNOWN' ELSE 'RETRY' END
+ ELSE result->>'status' END AS delivery, created AS attempted_at
+ FROM sec_event WHERE tenant=$1 AND created>=now()-interval '24 hours'
+ AND starts_with(stage,'webhook/') AND result->>'decision'='NOTIFY'
+ ORDER BY stage,(result->>'attempt')::int DESC,(result->>'status'='SENDING'),created DESC
+)`
+
+const incidentsSQL = scoredIncidents + `, recent AS (
  SELECT * FROM scored ORDER BY created DESC,id LIMIT 200
 ), tickets AS (
  SELECT stage,result->>'ticket' AS ticket FROM sec_event WHERE tenant=$1
@@ -73,7 +83,8 @@ SELECT json_build_object('as_of',now(),'rule',(SELECT row_to_json(rule) FROM rul
  ),'total',count(*),'critical',count(*) FILTER(WHERE severity='CRITICAL'),
  'bursts',count(*) FILTER(WHERE hits>=(SELECT threshold FROM rule)),'actors',count(DISTINCT actor),
  'items',coalesce((SELECT json_agg(r ORDER BY r.created DESC,r.id) FROM (
- SELECT recent.*,tickets.ticket FROM recent LEFT JOIN tickets ON tickets.stage='incident/'||recent.id
+ SELECT recent.*,tickets.ticket,delivery,attempt,attempted_at FROM recent
+ LEFT JOIN deliveries ON source=recent.id LEFT JOIN tickets ON tickets.stage='incident/'||recent.id
  ) r),'[]')) FROM scored`
 
 var ticketCode = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$`)

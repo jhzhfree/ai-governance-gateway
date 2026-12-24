@@ -41,6 +41,14 @@ func main() {
 	if _, e = pool.Exec(ctx, "SELECT a.summary,e.result FROM sec_approval a,sec_event e LIMIT 0"); e != nil {
 		log.Fatal("security schema unavailable")
 	}
+	if len(os.Args) == 2 && os.Args[1] == "notify" {
+		batch, stop := context.WithTimeout(context.Background(), 60*time.Second)
+		defer stop()
+		if err := security.Notify(batch, pool, os.Getenv); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	service, e := security.New(pool, read("SEC_POLICY"))
 	if e != nil {
 		log.Fatal(e)

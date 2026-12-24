@@ -1,5 +1,7 @@
 # ai-governance-gateway
 
+[严重事件通知](docs/alert-delivery.md) 支持签名 Webhook、重试和投递状态查询。[定时任务示例](deploy/security/notify-cronjob.example.yaml) 默认暂停。
+
 [风险策略与撤权审计](docs/risk-policy.md) 支持调整租户阈值、筛选待关联严重事件和复制 IAM 撤权引用。
 
 [智能体隔离与恢复](docs/incident-response.md) 支持按工单临时隔离调用方、独立复核解除和到期自动恢复。

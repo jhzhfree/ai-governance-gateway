@@ -72,6 +72,14 @@ button:focus-visible,input:focus-visible{outline:3px solid #60adeb;outline-offse
 #incidents [hidden]{display:none}
 .incTop{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:8px 0 18px}
 .incTop h2{margin:0;font-size:20px}
+#deliveryPanel{padding:16px 20px;margin-bottom:16px}
+#deliveryCounts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+#deliveryCounts button{border:1px solid #dae4ee;color:#274463;background:#f5f8fc;border-radius:18px;padding:6px 12px}
+#deliveryCounts button[aria-pressed=true]{border-color:#00786c;box-shadow:0 0 0 1px #00786c}
+#deliveryCounts .SENT,.delivery.SENT{color:#006e61;background:#e2f7f0}
+#deliveryCounts .RETRY,.delivery.RETRY{color:#975103;background:#fff4db}
+#deliveryCounts :is(.FAILED,.UNKNOWN),.delivery:is(.FAILED,.UNKNOWN){color:#a32130;background:#ffecee}
+#incList small.delivery{display:inline-block;font-size:11px;border-radius:6px;padding:3px 6px;margin-top:4px}
 #riskPanel{padding:16px 20px;margin-bottom:16px;border-left:4px solid #008977}
 #riskPanel .incTop{flex-wrap:wrap;gap:10px}
 #riskPanel input,#holds input{padding:9px 10px;border:1px solid #bccfdc;border-radius:8px;color:#163854;background:white}
@@ -132,13 +140,13 @@ button:focus-visible,input:focus-visible{outline:3px solid #60adeb;outline-offse
 <div id="incStats"></div><article id="riskPanel" hidden><div class="incTop"><div><b id="riskTitle"></b><small>按主体、智能体、应用、路由和原因统计。调整后重新计算近 24 小时风险等级，不会自动隔离。</small></div>
 <form id="riskForm" hidden><label>5 分钟内至少 <input id="riskValue" type="number" min="2" max="50" required> 次</label> <button>更新阈值</button></form></div>
 <div class="incTop"><span id="riskAlert" role="status"></span><button id="riskReview">查看待关联事件</button></div></article>
-<div id="holds" aria-live="polite"></div><div id="responseStatus" role="status"></div>
+<article id="deliveryPanel" hidden><b>Webhook 投递</b><div id="deliveryCounts"></div><small>统计最近 200 条事件中的投递记录。结果未知时，请先按事件编号核对接收端。</small></article><div id="holds" aria-live="polite"></div><div id="responseStatus" role="status"></div>
 <article id="incChart" hidden><div class="incTop"><b>事件趋势 · 近 24 小时</b><small id="incPeak"></small></div><div id="hours"></div><div id="hourLabels"><span>24 小时前</span><span>18 小时前</span><span>12 小时前</span><span>6 小时前</span><span>当前</span></div></article>
 <article><div id="incFilters">
 <input id="incSearch" type="search" aria-label="搜索安全事件" placeholder="搜索智能体、主体、路由、原因或工单号">
 <select id="incSeverity" aria-label="风险等级"><option value="">全部等级</option><option value="CRITICAL">严重</option><option value="HIGH">高风险</option><option value="MEDIUM">中风险</option></select>
 <select id="incKind" aria-label="事件类型"><option value="">全部类型</option><option value="ACCESS">访问控制</option><option value="CONTENT">数据与内容</option><option value="POLICY">策略拦截</option><option value="RECEIPT">异常回执</option></select>
-<select id="incFlag" aria-label="处置筛选"><option value="">全部事件</option><option value="burst">短时重复</option><option value="unlinked">未关联工单</option><option value="linked">已关联工单</option></select>
+<select id="incFlag" aria-label="处置筛选"><option value="">全部事件</option><option value="burst">短时重复</option><option value="unlinked">未关联工单</option><option value="linked">已关联工单</option><optgroup id="deliveryOptions" label="Webhook 投递"></optgroup></select>
 </div>
 
 <span id="incStatus" role="status"></span><div id="incList"></div>
@@ -363,6 +371,24 @@ async function review(id){
  $('review').showModal()
 }
 const incidentKinds={ACCESS:'访问控制',CONTENT:'数据与内容',POLICY:'策略拦截',RECEIPT:'异常回执'}
+const deliveryLabels={SENT:'已送达',SENDING:'投递中',RETRY:'待重试',FAILED:'投递失败',UNKNOWN:'结果未知'}
+for(const [key,label] of Object.entries(deliveryLabels))textNode($('deliveryOptions'),'option',label).value=key
+function deliverySummary(){
+ const box=$('deliveryCounts')
+ box.replaceChildren()
+ $('deliveryPanel').hidden=!incidentData.items.some(e=>e.delivery)
+ for(const [key,label] of Object.entries(deliveryLabels)){
+  const n=incidentData.items.filter(e=>e.delivery===key).length
+  const b=textNode(box,'button',label+' · '+n)
+  b.className=key
+  b.onclick=()=>{
+   const clear=$('incFlag').value===key
+   for(const id of incidentFilters)$(id).value=''
+   if(!clear)$('incFlag').value=key
+   incidentPage=0;renderIncidents()
+  }
+ }
+}
 const incidentLevels={CRITICAL:'严重',HIGH:'高风险',MEDIUM:'中风险'}
 const incidentReasons={AGENT_ISOLATED:'智能体隔离中',ROUTE_NOT_PERMITTED:'路由不可用或未获许可',MODE_MISMATCH:'执行模式不符',IAM_DENIED:'身份或授权校验未通过',CREDENTIAL_REQUIRED:'凭证缺失或格式错误',INVALID_GRANT:'审批凭证无效',OPA_DENIED:'外部策略拒绝',NO_GRANT:'未获授权',SECRET:'敏感凭证',PII:'个人信息',INJECTION:'提示注入',ROUTE_TERM:'路由禁用词',ROUTE_PAUSED:'路由已停用',ROUTE_INPUT_LIMIT:'输入超限',UNKNOWN:'回执未知',UPSTREAM_OUTCOME_UNKNOWN:'上游结果未知'}
 let incidentData,incidentPage=0
@@ -407,7 +433,7 @@ function incidentDetails(e){
  $('isolate').hidden=!e.ticket||!e.agent||subject===e.actor||(incidentData.holds||[]).some(h=>h.agent===e.agent)
  $('holdAgent').onclick=()=>respondToIncident(e,'hold',$('holdAgent'))
  const box=$('incDetail');box.replaceChildren()
- for(const [k,v] of [['事件编号',e.id],['时间',localTime(e.created)],['主体 / 智能体',e.actor+' / '+(e.agent||'—')],['应用',e.application_id],['审计阶段',e.stage],['原因',e.reason],['5 分钟同类事件',e.hits],['关联工单',e.ticket]]){
+ for(const [k,v] of [['事件编号',e.id],['时间',localTime(e.created)],['主体 / 智能体',e.actor+' / '+(e.agent||'—')],['应用',e.application_id],['审计阶段',e.stage],['原因',e.reason],['5 分钟同类事件',e.hits],['关联工单',e.ticket],['Webhook 投递',deliveryLabels[e.delivery]],['投递次数',e.attempt],['投递状态更新时间',e.attempted_at?localTime(e.attempted_at):null]]){
   if(v!=null){textNode(box,'dt',k);textNode(box,'dd',v)}
  }
  $('incTicket').value=''
@@ -457,8 +483,9 @@ function renderRisk(){
 function renderIncidents(){
  if(!incidentData)return
  const [q,severity,kind,flag]=incidentFilters.map(id=>$(id).value.trim())
+ for(const b of $('deliveryCounts').children)b.setAttribute('aria-pressed',String(b.className===flag))
  const list=incidentData.items.filter(e=>(!severity||severity===e.severity)&&(!kind||kind===e.category)&&
-  (!flag||(flag==='burst'?e.hits>=incidentData.rule.threshold:flag==='linked'?!!e.ticket:!e.ticket))&&
+  (!flag||(flag==='burst'?e.hits>=incidentData.rule.threshold:flag==='linked'?!!e.ticket:flag==='unlinked'?!e.ticket:e.delivery===flag))&&
   [e.actor,e.agent,e.application_id,e.scope,e.stage,e.reason,incidentReasons[e.reason],e.ticket,e.id].join(' ').toLowerCase().includes(q.toLowerCase()))
  const pages=Math.max(1,Math.ceil(list.length/8))
  incidentPage=Math.min(incidentPage,pages-1)
@@ -478,6 +505,7 @@ function renderIncidents(){
   textNode(agent,'small',e.scope||e.stage)
   const hits=textNode(line,'div',e.hits+' 次 / 5 分钟')
   textNode(hits,'small',e.ticket||(e.hits>=incidentData.rule.threshold?'短时重复':'未关联'))
+  if(e.delivery)textNode(hits,'small',deliveryLabels[e.delivery]+' · '+e.attempt+' 次').className='delivery '+e.delivery
   const actions=textNode(line,'div','');actions.className='row'
   const open=textNode(actions,'button','详情');open.onclick=()=>incidentDetails(e)
   if(e.trace_id)actions.append(traceLink(e.trace_id))
@@ -518,6 +546,7 @@ function stats(data){
 }
 async function loadIncidents(){
  if($('incLoad').disabled)return
+ $('deliveryPanel').hidden=true
  $('riskPanel').hidden=true
  $('holds').replaceChildren();$('responseStatus').textContent=''
  $('incLoad').disabled=true
@@ -530,7 +559,7 @@ async function loadIncidents(){
  try{
   incidentData=await api('audit/incidents')
   $('incTime').textContent='近 24 小时 · 截至 '+localTime(incidentData.as_of)
-  stats(incidentData);renderRisk();renderHolds();renderIncidents()
+  stats(incidentData);deliverySummary();renderRisk();renderHolds();renderIncidents()
  }catch{$('incStatus').textContent='无法读取事件，请检查复核权限或稍后重试。'}
  finally{$('incLoad').disabled=false}
 }
