@@ -16,6 +16,7 @@ func TestPassageRelease(t *testing.T) {
 		first                string
 		calls                int32
 	}{
+		{"custom", "", "ROUTE_TERM", "private label", 1},
 		{"success", "guide", "AKB_CHECKED", "guide", 2},
 		{"revoked", "", "AKB_CHANGED", "guide", 2},
 		{"replaced", "new", "AKB_CHANGED", "guide", 2},
@@ -45,6 +46,7 @@ func TestPassageRelease(t *testing.T) {
 				respond(w, map[string]any{"success": true, "data": rows})
 			}))
 			defer upstream.Close()
+			r.rules = contentRules{Terms: []string{"private label"}}
 			r.Endpoint = upstream.URL + "/api/knowledge/agent/passages"
 			if !r.validAKB() || !r.AKB.matches(p) || r.AKB.matches(Principal{Tenant: "tenant", Agent: "worker", Subject: "bob"}) {
 				t.Fatal("route binding")

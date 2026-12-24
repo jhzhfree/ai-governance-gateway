@@ -1,4 +1,4 @@
-// Package security evaluates verified workload identities against immutable rules.
+// Package security evaluates verified workload identities against built-in and versioned route policies.
 package security
 
 import (
@@ -68,8 +68,8 @@ func Detect(s string) string { return detect(s, false) }
 var outputKey = regexp.MustCompile(`(?i)\b(?:agk_|eac_)[a-z0-9_-]{16,}`)
 var email = regexp.MustCompile(`(?i)[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}`)
 
-func detect(s string, output bool) string {
-	s = strings.Map(func(r rune) rune {
+func normalize(s string) string {
+	return strings.Map(func(r rune) rune {
 		if unicode.Is(unicode.Cf, r) {
 			return -1
 		}
@@ -78,6 +78,9 @@ func detect(s string, output bool) string {
 		}
 		return r
 	}, s)
+}
+func detect(s string, output bool) string {
+	s = normalize(s)
 	if output {
 		if outputKey.MatchString(s) {
 			return "SECRET"

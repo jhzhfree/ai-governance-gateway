@@ -26,6 +26,11 @@ dialog{border:1px solid #cad7df;border-radius:14px;width:min(92%,540px);padding:
 #trendRows td{padding:5px 10px}
 #impact{width:min(92%,750px);overflow:auto}
 #comparison{margin:14px 0;padding:15px;border-radius:8px;background:#e9f5f4;color:#12534c}
+.ruleEditor{white-space:normal;max-width:490px;padding:10px 0}
+.ruleEditor textarea{height:75px;min-height:0;margin:5px 0;padding:8px}
+.ruleEditor summary{cursor:pointer;color:#00685f}
+.ruleEditor input[type=checkbox]{width:auto!important}
+.ruleEditor pre{margin:4px 0;background:#eef6f6;padding:10px}
 </style>
 <header><div><svg viewBox="0 0 32 34" fill="none" stroke="#52dec7" stroke-width="2.6"><path d="M16 2L29 7V16Q29 25 16 32Q3 25 3 16V7Z"/><path d="M9 16l5 5 9-10"/></svg><b>AI 安全护栏</b><span id="identity">正在验证身份</span></div></header>
 <main><h1>Agent 行为治理</h1><p id="version"></p>
@@ -50,13 +55,13 @@ dialog{border:1px solid #cad7df;border-radius:14px;width:min(92%,540px);padding:
 <div class="row"><h2>路由管控</h2><button id="reloadRoutes">刷新</button></div>
 <p id="routeApp"></p><p>停用和恢复都会使旧审批失效。已派发的业务操作仍需查单核对。</p>
 <table><thead><tr><th>作用域</th><th>资源</th><th>委派目标</th><th>版本</th><th>状态</th><th>操作</th></tr></thead><tbody id="routeRows"></tbody></table></article>
-<article><h2>文本输入策略</h2><p>按 UTF-8 字节计量。提交或回滚后，由另一名管理员复核发布。发布使旧审批失效，停用或恢复会清除草稿。</p>
+<article><h2>文本输入策略</h2><p>业务禁用词和注入短语用于入口、交接与返回文本。与输入上限一起发布和回滚。按 UTF-8 字节计量。提交或回滚后，由另一名管理员复核发布。发布使旧审批失效，停用或恢复会清除草稿。</p>
 <table><thead><tr><th>作用域</th><th>当前上限</th><th>版本</th><th>变更</th></tr></thead><tbody id="limitRows"></tbody></table>
 </article></section>
 <p role="alert" id="notice"></p>
 <dialog id="impact"><form method="dialog"><div class="row"><h2>上限模拟与发布历史</h2><button>关闭</button></div></form>
 <b id="impactScope"></b><div id="comparison"></div>
-<p>仅按近 168 小时记录的 UTF-8 字节数比较，含审批与兑换请求。超限次数不等于实际拦截数。</p>
+<p>模拟只比较长度，不评估内容规则。仅按近 168 小时记录的 UTF-8 字节数比较，含审批与兑换请求。超限次数不等于实际拦截数。</p>
 <h2>最近 10 次有记录的发布</h2>
 <table><thead><tr><th>时间</th><th>版本</th><th>变更（字节）</th><th>提交人</th><th>发布人</th></tr></thead><tbody id="publications"></tbody></table>
 </dialog>
@@ -83,9 +88,47 @@ async function preview(r,cfg,value){
  if(!data.history.length)history.insertRow().insertCell().textContent='暂无发布记录'
  for(const item of data.history){
   const row=history.insertRow(),v=item.change
-  for(const text of [new Date(item.created).toLocaleString(),v.revision,(v.rollback?'回滚 ':'')+v.previous_limit+' → '+v.input_limit,v.author,item.actor])row.insertCell().textContent=text
+  for(const text of [new Date(item.created).toLocaleString(),v.revision,(v.rollback?'回滚 ':'')+v.previous_limit+' → '+v.input_limit+(v.rules_changed?' · 规则变更':''),v.author,item.actor])row.insertCell().textContent=text
  }
  $('impact').showModal()
+}
+function contentEditor(cell,r){
+ const box=document.createElement('details'),head=document.createElement('summary')
+ box.className='ruleEditor'
+ head.textContent='内容规则 · '+((r.content_rules.terms||[]).length+(r.content_rules.injection_phrases||[]).length)+' 条短语'+(r.content_rules.block_input_email?' · 拦截输入邮箱':'')
+ box.append(head)
+ cell.append(box)
+ const describe=rules=>'输入邮箱拦截 '+(rules?.block_input_email?'开':'关')+' ／ 禁用词 '+(rules?.terms||[]).join('、')+' ／ 注入短语 '+(rules?.injection_phrases||[]).join('、')
+ function show(label,rules){
+  const line=document.createElement('pre')
+  line.textContent=label+' · '+describe(rules)
+  box.append(line)
+ }
+ show('当前',r.content_rules)
+ if(r.draft){
+  show('待发布',r.draft.content_rules)
+  box.open=true
+  return
+ }
+ if(r.previous_limit)show('回滚目标',r.previous_rules)
+ const note=document.createElement('small')
+ note.textContent='每行一个短语，每组最多 12 条，每条 2–64 字符。勿填写真实凭证或个人数据。'
+ box.append(note)
+ function field(title,key){
+  const label=document.createElement('label'),area=document.createElement('textarea')
+  label.textContent=title
+  area.setAttribute('aria-label',title)
+  area.value=(r.content_rules[key]||[]).join('\n')
+  label.append(area)
+  box.append(label)
+  return ()=>area.value.split('\n').map(v=>v.trim()).filter(Boolean)
+ }
+ const terms=field('业务禁用词','terms'),injection=field('注入短语','injection_phrases')
+ const check=document.createElement('input'),label=document.createElement('label')
+ check.type='checkbox';check.checked=!!r.content_rules.block_input_email
+ label.append(check,' 拦截输入邮箱')
+ box.append(label)
+ return ()=>({terms:terms(),injection_phrases:injection(),block_input_email:check.checked})
 }
 function renderLimit(r,cfg){
  if(!r.input_limit)return
@@ -98,7 +141,7 @@ function renderLimit(r,cfg){
   btn.disabled=disabled
   btn.onclick=async()=>{
    const payload={scope:r.scope,policy_version:cfg.policy_version,revision:r.revision,operation,...extra()}
-   if(!confirm(label+' · '+cfg.application_id+' / '+r.scope+' · '+r.input_limit+' → '+(payload.input_limit??draft?.input_limit??r.previous_limit)+' 字节？'))return
+   if(!confirm(label+' · '+cfg.application_id+' / '+r.scope+' · '+r.input_limit+' → '+(payload.input_limit??draft?.input_limit??r.previous_limit)+' 字节，内容规则与上限一起变更，确认已核对？'))return
    btn.disabled=true
    try{await api('proxy/limits',payload);await loadControls()}
    catch(e){$('notice').textContent=e.message+' 请刷新后复核。'}
@@ -108,13 +151,14 @@ function renderLimit(r,cfg){
  const simulate=document.createElement('button')
  simulate.textContent='模拟与历史'
  simulate.onclick=async()=>{
-  const field=cell.querySelector('input')
+  const field=cell.querySelector('input[type=number]')
   if(field&&!field.reportValidity())return
   simulate.disabled=true
   try{await preview(r,cfg,draft?.input_limit??field.valueAsNumber)}
   finally{simulate.disabled=false}
  }
  cell.append(simulate)
+ const readRules=contentEditor(cell,r)
  if(draft){
   cell.append((draft.rollback?'回滚至 ':'调整至 ')+draft.input_limit+' · '+draft.author+' ')
   const stale=draft.policy_version!==cfg.policy_version
@@ -126,7 +170,7 @@ function renderLimit(r,cfg){
   input.type='number';input.min=1;input.max=65536;input.required=true;input.value=r.input_limit
   input.setAttribute('aria-label',r.scope+' 输入上限')
   cell.append(input)
-  action('提交复核','propose',()=>{if(!input.reportValidity())throw Error('上限须为 1 至 65536 的整数');return {input_limit:input.valueAsNumber}})
+  action('提交复核','propose',()=>{if(!input.reportValidity())throw Error('上限须为 1 至 65536 的整数');return {input_limit:input.valueAsNumber,content_rules:readRules()}})
   if(r.previous_limit)action('回滚至 '+r.previous_limit,'rollback',()=>({}))
  }
 }

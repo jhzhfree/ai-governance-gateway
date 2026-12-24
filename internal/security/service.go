@@ -193,6 +193,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				w.WriteHeader(503)
 				return
 			}
+			route.rules = state.Rules
 			if !state.Paused && len(q.Text) > state.Limit {
 				d = decide(100, "ROUTE_INPUT_LIMIT")
 				break
@@ -209,6 +210,8 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		binding := digest(fields)
 		d = evaluate(p, q)
 		if code := Detect(q.Text); code != "" {
+			d = decide(100, code)
+		} else if code := route.rules.check(q.Text); code != "" {
 			d = decide(100, code)
 		}
 		if d.Decision != "BLOCK" && s.endpoint != "" {

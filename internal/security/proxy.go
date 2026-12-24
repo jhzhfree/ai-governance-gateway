@@ -17,6 +17,7 @@ import (
 
 // Routes are operator-owned. Caller data never supplies a URL, model or credential.
 type Route struct {
+	rules     contentRules
 	Then      []AgentHop  `json:"then,omitempty"`
 	Caller    string      `json:"caller_agent_id,omitempty"`
 	AKB       *AKBBinding `json:"akb,omitempty"`
@@ -128,7 +129,7 @@ func (s *Service) CheckProxySchema(ctx context.Context) error {
 	if s.registry == nil {
 		return nil
 	}
-	if _, err := s.db.Exec(ctx, "SELECT tenant,application,scope,paused,revision,changed_at,input_limit,previous_limit,draft FROM sec_route_control LIMIT 0"); err != nil {
+	if _, err := s.db.Exec(ctx, "SELECT tenant,application,scope,paused,revision,changed_at,input_limit,previous_limit,draft,content_rules,previous_rules FROM sec_route_control LIMIT 0"); err != nil {
 		return err
 	}
 	query := "SELECT decision_id FROM sec_dispatch LIMIT 0"
@@ -310,6 +311,8 @@ func (s *Service) forward(w http.ResponseWriter, ctx context.Context, p Principa
 			if !ok {
 				event = decide(100, "UPSTREAM_OUTCOME_UNKNOWN")
 			} else if reason := detect(text, true); reason != "" {
+				event = decide(100, reason)
+			} else if reason := r.rules.check(text); reason != "" {
 				event = decide(100, reason)
 			}
 		}

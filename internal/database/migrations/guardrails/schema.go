@@ -12,3 +12,6 @@ var RouteControls string
 
 //go:embed 005.sql
 var RouteLimits string
+
+//go:embed 006.sql
+var ContentRules string

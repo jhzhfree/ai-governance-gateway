@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Agent Security",
-    "version": "0.8.0"
+    "version": "0.9.0"
   },
   "servers": [
     {
@@ -675,7 +675,7 @@
           }
         ],
         "summary": "Invoke a registered model, MCP tool or agent",
-        "description": "Agent and AKB routes require DPoP. Agent delegation requires the registered caller and approval. A fixed chain of up to three targets returns only final text. HANDOFF_TOO_LARGE stops the chain before the next target. ROUTE_PAUSED prevents dispatch. ROUTE_CHANGED withholds an in-flight result and does not cancel the upstream operation. ROUTE_INPUT_LIMIT blocks oversized text before dispatch."
+        "description": "Agent and AKB routes require DPoP. Agent delegation requires the registered caller and approval. A fixed chain of up to three targets returns only final text. HANDOFF_TOO_LARGE stops the chain before the next target. ROUTE_PAUSED prevents dispatch. ROUTE_CHANGED withholds an in-flight result and does not cancel the upstream operation. ROUTE_INPUT_LIMIT blocks oversized text before dispatch. ROUTE_TERM blocks configured literal phrases on text input, handoff or release. Output blocking cannot undo a dispatch."
       }
     },
     "/proxy/routes": {
@@ -846,7 +846,7 @@
     },
     "/proxy/limits": {
       "post": {
-        "summary": "Propose, review or roll back the text input limit of a managed route",
+        "summary": "Review and publish a route text policy",
         "parameters": [
           {
             "name": "X-Security-Request",
@@ -900,7 +900,7 @@
             "description": "Expected application/json and X-Security-Request header set to 1"
           }
         },
-        "description": "Read the current revision and policy via GET /proxy/controls. A rollback creates a draft using the previous limit. Publication requires a different administrator subject and advances the route revision."
+        "description": "Read the revision and policy via GET /proxy/controls. A proposal specifies input_limit and optionally content_rules. Rollback restores the previous limit and rules together after independent publication."
       }
     },
     "/audit/trends": {
@@ -1290,6 +1290,12 @@
           },
           "draft": {
             "$ref": "#/components/schemas/LimitDraft"
+          },
+          "content_rules": {
+            "$ref": "#/components/schemas/ContentRules"
+          },
+          "previous_rules": {
+            "$ref": "#/components/schemas/ContentRules"
           }
         },
         "additionalProperties": false
@@ -1350,6 +1356,9 @@
           },
           "rollback": {
             "type": "boolean"
+          },
+          "content_rules": {
+            "$ref": "#/components/schemas/ContentRules"
           }
         }
       },
@@ -1390,6 +1399,9 @@
                 "minimum": 1,
                 "maximum": 65536,
                 "description": "UTF-8 bytes in the decoded text field"
+              },
+              "content_rules": {
+                "$ref": "#/components/schemas/ContentRules"
               }
             }
           },
@@ -1629,6 +1641,9 @@
               },
               "rollback": {
                 "type": "boolean"
+              },
+              "rules_changed": {
+                "type": "boolean"
               }
             },
             "additionalProperties": false
@@ -1690,6 +1705,34 @@
           }
         },
         "additionalProperties": false
+      },
+      "ContentRules": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "block_input_email": {
+            "type": "boolean"
+          },
+          "terms": {
+            "type": "array",
+            "maxItems": 12,
+            "uniqueItems": true,
+            "items": {
+              "type": "string"
+            },
+            "description": "Two to 64 code points after normalization. No duplicates across groups."
+          },
+          "injection_phrases": {
+            "type": "array",
+            "maxItems": 12,
+            "uniqueItems": true,
+            "items": {
+              "type": "string"
+            },
+            "description": "Two to 64 code points after normalization. No duplicates across groups."
+          }
+        },
+        "description": "Deny-only literal matches. Omitting content_rules on propose preserves existing rules. An empty object clears optional rules on publication."
       }
     }
   }

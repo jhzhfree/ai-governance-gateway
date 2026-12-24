@@ -85,6 +85,9 @@ func (s *Service) retrieve(ctx context.Context, p Principal, r Route, q Request)
 	var combined strings.Builder
 	for _, x := range first {
 		for _, v := range []string{x.Source, x.Unit, x.Text} {
+			if reason := r.rules.check(v); reason != "" {
+				return "", decide(100, reason), true
+			}
 			if reason := detect(v, true); reason != "" {
 				return "", decide(100, reason), true
 			}
@@ -92,6 +95,9 @@ func (s *Service) retrieve(ctx context.Context, p Principal, r Route, q Request)
 		combined.WriteString(x.Text)
 	}
 	if reason := detect(combined.String(), true); reason != "" {
+		return "", decide(100, reason), true
+	}
+	if reason := r.rules.check(combined.String()); reason != "" {
 		return "", decide(100, reason), true
 	}
 	next, ok := s.registry.passages(ctx, r, q.Text)

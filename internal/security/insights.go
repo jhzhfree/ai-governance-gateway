@@ -9,14 +9,15 @@ import (
 // Only audit storage receives these fields. Neither responses nor approval
 // bindings need the request size or publication metadata.
 type policyEvidence struct {
-	Application string `json:"application_id"`
-	Scope       string `json:"scope"`
-	Revision    int64  `json:"revision"`
-	Limit       int    `json:"input_limit"`
-	Bytes       int    `json:"input_bytes,omitempty"`
-	Prior       int    `json:"previous_limit,omitempty"`
-	Author      string `json:"author,omitempty"`
-	Rollback    bool   `json:"rollback,omitempty"`
+	RulesChanged bool   `json:"rules_changed,omitempty"`
+	Application  string `json:"application_id"`
+	Scope        string `json:"scope"`
+	Revision     int64  `json:"revision"`
+	Limit        int    `json:"input_limit"`
+	Bytes        int    `json:"input_bytes,omitempty"`
+	Prior        int    `json:"previous_limit,omitempty"`
+	Author       string `json:"author,omitempty"`
+	Rollback     bool   `json:"rollback,omitempty"`
 }
 
 const trendSQL = `

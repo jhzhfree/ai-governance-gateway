@@ -210,6 +210,12 @@ func TestReceiptMigrationReadiness(t *testing.T) {
 	if _, err := db.Exec(ctx, guardrails.RouteLimits); err != nil {
 		t.Fatal(err)
 	}
+	if s.CheckProxySchema(ctx) == nil {
+		t.Fatal("missing content rules accepted")
+	}
+	if _, err := db.Exec(ctx, guardrails.ContentRules); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.CheckProxySchema(ctx); err != nil {
 		t.Fatal(err)
 	}

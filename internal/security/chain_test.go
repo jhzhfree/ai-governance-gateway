@@ -86,9 +86,10 @@ func TestChainRelease(t *testing.T) {
 		count            int32
 		revision         int64
 	}{
-		{"good", "draft", "done", 3, 0}, {"secret", "a@example.org", "PII", 1, 0}, {"large", strings.Repeat("中", 6), "HANDOFF_TOO_LARGE", 1, 0}, {"changed", "draft", "ROUTE_CHANGED", 1, 1},
+		{"dynamic", "restricted", "ROUTE_TERM", 1, 0}, {"good", "draft", "done", 3, 0}, {"secret", "a@example.org", "PII", 1, 0}, {"large", strings.Repeat("中", 6), "HANDOFF_TOO_LARGE", 1, 0}, {"changed", "draft", "ROUTE_CHANGED", 1, 1},
 	} {
 		calls.Store(0)
+		route.rules = contentRules{Terms: []string{"restricted"}}
 		output.Store(tc.text)
 		w := httptest.NewRecorder()
 		s.forward(w, context.Background(), Principal{Tenant: "t", Application: "app"}, route, Request{Text: "original"}, DecisionResult{ID: tc.id, Decision: "ALLOW"}, tc.revision)

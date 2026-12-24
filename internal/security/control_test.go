@@ -192,23 +192,45 @@ func TestRouteControlBoundaries(t *testing.T) {
 	if a, b := <-codes, <-codes; !((a == 200 && b == 409) || (a == 409 && b == 200)) {
 		t.Fatal("concurrent publish", a, b)
 	}
-	pending = limit("admin", "propose", 9, "", 20, 200)
+	prior := Request{Tool: "research", Text: "draft", Execution: "rules-only"}
+	prior.Approval = proxy(prior).Approval
+	if prior.Approval == "" || call("admin", "approvals/"+prior.Approval+"/approve", Request{}).Code != 200 {
+		t.Fatal("missing prior approval")
+	}
+	rules := map[string]any{"scope": scope, "revision": 9, "policy_version": s.policy, "input_limit": 15, "operation": "propose", "content_rules": contentRules{Terms: []string{"research"}}}
+	result := call("admin", "proxy/limits", rules)
+	if result.Code != 200 || json.Unmarshal(result.Body.Bytes(), &pending) != nil || pending.Draft == nil {
+		t.Fatal(result.Code, result.Body)
+	}
+	limit("publisher", "publish", 9, pending.Draft.ID, 0, 200)
+	if got := proxy(prior); got.Reason != "INVALID_GRANT" {
+		t.Fatal("rule publication revived prior approval", got)
+	}
+	if got := proxy(Request{Tool: "research", Text: "Research", Execution: "content"}); got.Reason != "ROUTE_TERM" {
+		t.Fatal(got)
+	}
+	revert = limit("publisher", "rollback", 10, "", 0, 200)
+	restored = limit("admin", "publish", 10, revert.Draft.ID, 0, 200)
+	if len(restored.Rules.Terms) != 0 || restored.Limit != 15 {
+		t.Fatal(restored)
+	}
+	pending = limit("admin", "propose", 11, "", 20, 200)
 	// Reject new publication events in this isolated database to test transaction rollback.
 	if _, err := db.Exec(t.Context(), `ALTER TABLE sec_event ADD CONSTRAINT reject_publication CHECK (result->>'decision'<>'PUBLISH') NOT VALID`); err != nil {
 		t.Fatal(err)
 	}
-	limit("publisher", "publish", 9, pending.Draft.ID, 0, 503)
+	limit("publisher", "publish", 11, pending.Draft.ID, 0, 503)
 	var current struct{ Routes []routeState }
 	w := call("admin", path, nil)
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &current) != nil || len(current.Routes) != 1 {
 		t.Fatal(w.Code, w.Body)
 	}
 	active := current.Routes[0]
-	if active.Limit != 15 || active.Revision != 9 || active.Draft == nil || active.Draft.ID != pending.Draft.ID {
+	if active.Limit != 15 || active.Revision != 11 || active.Draft == nil || active.Draft.ID != pending.Draft.ID {
 		t.Fatal("publication not rolled back", active)
 	}
 	const previewPath = "proxy/limits/preview"
-	query := map[string]any{"scope": scope, "policy_version": s.policy, "input_limit": 8, "revision": 9}
+	query := map[string]any{"scope": scope, "policy_version": s.policy, "input_limit": 8, "revision": 11}
 	if call("viewer", previewPath, query).Code != 403 || call("other", previewPath, query).Code != 404 {
 		t.Fatal("preview access")
 	}
@@ -219,7 +241,7 @@ func TestRouteControlBoundaries(t *testing.T) {
 		History   []struct{ Change policyEvidence }
 	}
 	w = call("admin", previewPath, query)
-	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &stats) != nil || stats.Samples == 0 || stats.Current != 0 || stats.Candidate != 1 || len(stats.History) != 3 || stats.History[0].Change.Limit != 15 || !stats.History[1].Change.Rollback || bytes.Contains(w.Body.Bytes(), []byte("中文本")) {
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &stats) != nil || stats.Samples == 0 || stats.Current != 0 || stats.Candidate != 1 || len(stats.History) != 5 || stats.History[0].Change.Limit != 15 || !stats.History[0].Change.Rollback || !stats.History[0].Change.RulesChanged || bytes.Contains(w.Body.Bytes(), []byte("中文本")) {
 		t.Fatal(w.Code, w.Body)
 	}
 	query["revision"] = 8
