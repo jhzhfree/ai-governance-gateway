@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Agent Security",
-    "version": "0.12.0"
+    "version": "0.13.0"
   },
   "servers": [
     {
@@ -1343,6 +1343,24 @@
                           }
                         }
                       }
+                    },
+                    "rule": {
+                      "type": "object",
+                      "properties": {
+                        "threshold": {
+                          "type": "integer",
+                          "minimum": 2,
+                          "maximum": 50
+                        },
+                        "revision": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "threshold",
+                        "revision"
+                      ]
                     }
                   },
                   "required": [
@@ -1527,6 +1545,91 @@
           },
           "409": {
             "description": "Missing ticket, active isolation or repeated action"
+          },
+          "415": {
+            "description": "Invalid content type or security header"
+          },
+          "503": {
+            "description": "Audit unavailable"
+          }
+        }
+      }
+    },
+    "/audit/incidents/rule": {
+      "post": {
+        "summary": "Reviewer with route admin. Change tenant five-minute threshold and reclassify the rolling 24h view.",
+        "parameters": [
+          {
+            "name": "X-Security-Request",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "threshold": {
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 50
+                  },
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "threshold",
+                  "revision"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Effective threshold and new revision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "threshold": {
+                      "type": "integer",
+                      "minimum": 2,
+                      "maximum": 50
+                    },
+                    "revision": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "threshold",
+                    "revision"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid rule"
+          },
+          "403": {
+            "description": "Reviewer and route admin required"
+          },
+          "409": {
+            "description": "Stale revision or unchanged threshold"
           },
           "415": {
             "description": "Invalid content type or security header"

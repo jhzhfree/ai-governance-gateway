@@ -56,6 +56,35 @@ func TestIncidentIsolationAndLink(t *testing.T) {
 	if err = json.Unmarshal([]byte(data), &result); err != nil || len(result.Hourly) != 24 || result.Hourly[23] != 7 || result.Total != 7 || result.Critical != 2 || result.Bursts != 1 || result.Actors != 1 || len(result.Items) != 7 || strings.Contains(data, "hidden") || strings.Contains(data, "foreign") {
 		t.Fatal(data)
 	}
+	admin := viewer
+	admin.RouteAdmin = true
+	change := func(p Principal, body string) int {
+		w := httptest.NewRecorder()
+		s.setRisk(ctx, w, httptest.NewRequest("POST", "/", strings.NewReader(body)), p)
+		return w.Code
+	}
+	const ruleBody = `{"threshold":3,"revision":0}`
+	if change(viewer, ruleBody) != 403 || change(admin, `{"threshold":1,"revision":0}`) != 400 || change(admin, `{"threshold":3}`) != 400 {
+		t.Fatal("invalid threshold accepted")
+	}
+	updates := make(chan int, 2)
+	for range 2 {
+		go func() { updates <- change(admin, ruleBody) }()
+	}
+	first, secondCode := <-updates, <-updates
+	if first+secondCode != 609 || first != 200 && first != 409 {
+		t.Fatal(first, secondCode)
+	}
+	var snapshot struct {
+		Rule             struct{ Threshold, Revision int }
+		Bursts, Critical int
+	}
+	if json.Unmarshal([]byte(list(viewer, 200)), &snapshot) != nil || snapshot.Rule.Threshold != 3 || snapshot.Rule.Revision != 1 || snapshot.Bursts != 3 || snapshot.Critical != 4 {
+		t.Fatal(snapshot)
+	}
+	if json.Unmarshal([]byte(list(other, 200)), &snapshot) != nil || snapshot.Rule.Threshold != 5 || snapshot.Rule.Revision != 0 {
+		t.Fatal(snapshot)
+	}
 	for _, e := range result.Items {
 		if (e.ID == "out-result" && e.Trace != "out") || (e.ID == "unknown" && e.Trace != "id99") {
 			t.Fatal(e)

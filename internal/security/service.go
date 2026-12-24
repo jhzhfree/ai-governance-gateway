@@ -102,6 +102,10 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(415)
 		return
 	}
+	if path == "audit/incidents/rule" {
+		s.setRisk(ctx, w, r, p)
+		return
+	}
 	if path == "audit/incidents/response" {
 		s.response(ctx, w, r, p)
 		return

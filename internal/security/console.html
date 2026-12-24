@@ -72,6 +72,13 @@ button:focus-visible,input:focus-visible{outline:3px solid #60adeb;outline-offse
 #incidents [hidden]{display:none}
 .incTop{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:8px 0 18px}
 .incTop h2{margin:0;font-size:20px}
+#riskPanel{padding:16px 20px;margin-bottom:16px;border-left:4px solid #008977}
+#riskPanel .incTop{flex-wrap:wrap;gap:10px}
+#riskPanel input,#holds input{padding:9px 10px;border:1px solid #bccfdc;border-radius:8px;color:#163854;background:white}
+#riskPanel input{width:68px;font-weight:600;text-align:center}
+#riskPanel small{display:block;margin-top:5px}
+#riskAlert{color:#ac3919;font-weight:600}
+#holds input{width:100%;box-sizing:border-box;margin-top:6px;background:#fff;font:13px monospace}
 #incStats{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:16px}
 #incStats :is(button,div.actor-count){background:white;display:flex;gap:14px;align-items:center;text-align:left;padding:18px;border-radius:13px;border:1px solid #dbe4ee}
 #incStats button[aria-pressed=true]{border-color:#008977;box-shadow:0 0 0 1px #008977}
@@ -122,7 +129,10 @@ button:focus-visible,input:focus-visible{outline:3px solid #60adeb;outline-offse
 <section id="policy" hidden><article><h2>当前证书绑定的身份与工具权限</h2><pre id="rules"></pre></article></section>
 <section id="incidents" hidden>
 <div class="incTop"><div><h2>安全事件中心</h2><small id="incTime"></small></div><button id="incLoad" class="primary">刷新事件</button></div>
-<div id="incStats"></div><div id="holds" aria-live="polite"></div><div id="responseStatus" role="status"></div>
+<div id="incStats"></div><article id="riskPanel" hidden><div class="incTop"><div><b id="riskTitle"></b><small>按主体、智能体、应用、路由和原因统计。调整后重新计算近 24 小时风险等级，不会自动隔离。</small></div>
+<form id="riskForm" hidden><label>5 分钟内至少 <input id="riskValue" type="number" min="2" max="50" required> 次</label> <button>更新阈值</button></form></div>
+<div class="incTop"><span id="riskAlert" role="status"></span><button id="riskReview">查看待关联事件</button></div></article>
+<div id="holds" aria-live="polite"></div><div id="responseStatus" role="status"></div>
 <article id="incChart" hidden><div class="incTop"><b>事件趋势 · 近 24 小时</b><small id="incPeak"></small></div><div id="hours"></div><div id="hourLabels"><span>24 小时前</span><span>18 小时前</span><span>12 小时前</span><span>6 小时前</span><span>当前</span></div></article>
 <article><div id="incFilters">
 <input id="incSearch" type="search" aria-label="搜索安全事件" placeholder="搜索智能体、主体、路由、原因或工单号">
@@ -130,7 +140,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #60adeb;outline-offse
 <select id="incKind" aria-label="事件类型"><option value="">全部类型</option><option value="ACCESS">访问控制</option><option value="CONTENT">数据与内容</option><option value="POLICY">策略拦截</option><option value="RECEIPT">异常回执</option></select>
 <select id="incFlag" aria-label="处置筛选"><option value="">全部事件</option><option value="burst">短时重复</option><option value="unlinked">未关联工单</option><option value="linked">已关联工单</option></select>
 </div>
-<small>同一主体、智能体、应用、路由与原因在 5 分钟内累计至少 5 次时标为短时重复。请结合上下文复核。</small>
+
 <span id="incStatus" role="status"></span><div id="incList"></div>
 <div class="row"><button id="incPrev">上一页</button><span id="incPage"></span><button id="incNext">下一页</button></div>
 </article></section>
@@ -315,6 +325,7 @@ $('reloadRoutes').onclick=loadControls
 async function load(){
  const cfg=await api('policies'),p=cfg.principal
  subject=p.subject
+ $('riskForm').hidden=!(p.route_admin&&p.reviewer)
  $('identity').textContent=p.tenant_id+'  /  '+p.subject
  $('version').textContent='应用 '+p.application_id+'  ·  策略版本 '+cfg.policy_version.slice(0,15)+'  ·  双向 TLS'
  document.querySelector('[data-page=controls]').hidden=!(p.route_admin&&p.reviewer&&cfg.has_registry)
@@ -380,6 +391,11 @@ function renderHolds(){
   const info=textNode(line,'div','')
   textNode(info,'b',h.agent+' · '+h.ticket)
   textNode(info,'div',h.actor+' 发起 · '+localTime(h.expires)+' 到期')
+  const ref=textNode(info,'input','')
+  ref.readOnly=true;ref.setAttribute('aria-label','IAM 隔离引用')
+  ref.value=[h.agent,h.id,h.ticket].join('/')
+  ref.onclick=()=>ref.select()
+  textNode(info,'small','复制上方引用，可在 IAM 智能体页核对并撤销凭证。')
   if(h.actor===subject)textNode(line,'small','提前解除需其他复核员确认')
   else{
    const button=textNode(line,'button','复核并解除')
@@ -403,7 +419,7 @@ function incidentDetails(e){
   button.disabled=true;$('incClose').disabled=true
   try{
    const linked=await api('audit/incidents/link',{id:e.id,ticket:$('incTicket').value})
-   e.ticket=linked.ticket
+   e.ticket=linked.ticket;renderRisk()
    $('incDialog').close();renderIncidents()
   }catch{ $('incError').textContent='未能确认关联，请刷新后核对事件时限、工单号和当前权限。' }
   finally{button.disabled=false;$('incClose').disabled=false}
@@ -412,11 +428,37 @@ function incidentDetails(e){
 }
 $('incClose').onclick=()=>$('incDialog').close()
 $('incDialog').oncancel=e=>{if($('incClose').disabled)e.preventDefault()}
+$('riskReview').onclick=()=>{
+ for(const id of incidentFilters)$(id).value=''
+ $('incSeverity').value='CRITICAL';$('incFlag').value='unlinked'
+ incidentPage=0;renderIncidents()
+}
+$('riskForm').onsubmit=async event=>{
+ event.preventDefault()
+ const threshold=Number($('riskValue').value),revision=incidentData.rule.revision
+ if(!confirm('更新本租户短时重复阈值为 5 分钟内 '+threshold+' 次？'))return
+ const button=$('riskForm').querySelector('button')
+ button.disabled=true
+ try{
+  await api('audit/incidents/rule',{threshold,revision})
+  await loadIncidents()
+ }catch{$('responseStatus').textContent='更新失败，请刷新并检查版本、权限和阈值是否有变化。'}
+ finally{button.disabled=false}
+}
+function renderRisk(){
+ const {threshold,revision}=incidentData.rule
+ $('riskPanel').hidden=false
+ $('riskTitle').textContent='短时重复策略 · 5 分钟内至少 '+threshold+' 次 · 版本 '+revision
+ $('riskValue').value=threshold
+ const n=incidentData.items.filter(e=>e.severity==='CRITICAL'&&!e.ticket).length
+ $('riskAlert').textContent='最近 '+incidentData.items.length+' 条中有 '+n+' 条严重事件未关联工单'
+ $('riskReview').hidden=!n
+}
 function renderIncidents(){
  if(!incidentData)return
  const [q,severity,kind,flag]=incidentFilters.map(id=>$(id).value.trim())
  const list=incidentData.items.filter(e=>(!severity||severity===e.severity)&&(!kind||kind===e.category)&&
-  (!flag||(flag==='burst'?e.hits>=5:flag==='linked'?!!e.ticket:!e.ticket))&&
+  (!flag||(flag==='burst'?e.hits>=incidentData.rule.threshold:flag==='linked'?!!e.ticket:!e.ticket))&&
   [e.actor,e.agent,e.application_id,e.scope,e.stage,e.reason,incidentReasons[e.reason],e.ticket,e.id].join(' ').toLowerCase().includes(q.toLowerCase()))
  const pages=Math.max(1,Math.ceil(list.length/8))
  incidentPage=Math.min(incidentPage,pages-1)
@@ -435,7 +477,7 @@ function renderIncidents(){
   const agent=textNode(line,'div',e.agent||e.actor)
   textNode(agent,'small',e.scope||e.stage)
   const hits=textNode(line,'div',e.hits+' 次 / 5 分钟')
-  textNode(hits,'small',e.ticket||(e.hits>=5?'短时重复':'未关联'))
+  textNode(hits,'small',e.ticket||(e.hits>=incidentData.rule.threshold?'短时重复':'未关联'))
   const actions=textNode(line,'div','');actions.className='row'
   const open=textNode(actions,'button','详情');open.onclick=()=>incidentDetails(e)
   if(e.trace_id)actions.append(traceLink(e.trace_id))
@@ -476,6 +518,7 @@ function stats(data){
 }
 async function loadIncidents(){
  if($('incLoad').disabled)return
+ $('riskPanel').hidden=true
  $('holds').replaceChildren();$('responseStatus').textContent=''
  $('incLoad').disabled=true
  $('incChart').hidden=true
@@ -487,7 +530,7 @@ async function loadIncidents(){
  try{
   incidentData=await api('audit/incidents')
   $('incTime').textContent='近 24 小时 · 截至 '+localTime(incidentData.as_of)
-  stats(incidentData);renderHolds();renderIncidents()
+  stats(incidentData);renderRisk();renderHolds();renderIncidents()
  }catch{$('incStatus').textContent='无法读取事件，请检查复核权限或稍后重试。'}
  finally{$('incLoad').disabled=false}
 }

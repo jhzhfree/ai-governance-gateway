@@ -35,7 +35,7 @@ const incidentFilter = `(result->>'decision'='BLOCK' OR
 // Include five minutes before the display boundary for the first rolling counts.
 // Score by evidence, never by request content. Count before applying the page cap.
 const incidentsSQL = `
-WITH samples AS (
+WITH rule AS (` + riskRule + `), samples AS (
  SELECT id,created,actor,agent,stage,result->>'decision' AS decision,result->>'reason' AS reason,
         result->'evidence'->>'application_id' AS application_id,
         CASE WHEN stage='access/denied' THEN nullif(result->'evidence'->>'scope','')
@@ -55,7 +55,7 @@ WITH samples AS (
    WHEN reason IN ('SECRET','PII','INJECTION','ROUTE_TERM') THEN 'CONTENT'
    WHEN stage='access/denied' OR reason IN ('NO_GRANT','INVALID_GRANT','OPA_DENIED') THEN 'ACCESS'
    ELSE 'POLICY' END AS category,
- CASE WHEN reason IN ('SECRET','PII','INJECTION','PRODUCTION_DELETE') OR hits>=5 THEN 'CRITICAL'
+ CASE WHEN reason IN ('SECRET','PII','INJECTION','PRODUCTION_DELETE') OR hits>=(SELECT threshold FROM rule) THEN 'CRITICAL'
       WHEN decision='RECEIPT' AND reason<>'UNKNOWN' THEN 'MEDIUM' ELSE 'HIGH' END AS severity
  FROM counted WHERE created>=now()-interval '24 hours'
 ), recent AS (
@@ -65,13 +65,13 @@ WITH samples AS (
  AND created>=now()-interval '24 hours' AND stage IN (SELECT 'incident/'||id FROM recent)
  AND result->>'decision'='LINK'
 )
-SELECT json_build_object('as_of',now(),'holds',(SELECT coalesce(json_agg(a ORDER BY expires),'[]') FROM (` + activeHolds + `) a),'hourly',(
+SELECT json_build_object('as_of',now(),'rule',(SELECT row_to_json(rule) FROM rule),'holds',(SELECT coalesce(json_agg(a ORDER BY expires),'[]') FROM (` + activeHolds + `) a),'hourly',(
  SELECT json_agg(coalesce(c.total,0) ORDER BY h DESC)
  FROM generate_series(0,23) h LEFT JOIN (
  SELECT least(23,floor(extract(epoch FROM now()-created)/3600)::int) AS bucket,count(*) total
  FROM scored GROUP BY 1) c ON c.bucket=h
  ),'total',count(*),'critical',count(*) FILTER(WHERE severity='CRITICAL'),
- 'bursts',count(*) FILTER(WHERE hits>=5),'actors',count(DISTINCT actor),
+ 'bursts',count(*) FILTER(WHERE hits>=(SELECT threshold FROM rule)),'actors',count(DISTINCT actor),
  'items',coalesce((SELECT json_agg(r ORDER BY r.created DESC,r.id) FROM (
  SELECT recent.*,tickets.ticket FROM recent LEFT JOIN tickets ON tickets.stage='incident/'||recent.id
  ) r),'[]')) FROM scored`
