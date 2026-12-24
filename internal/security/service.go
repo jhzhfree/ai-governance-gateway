@@ -102,6 +102,10 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(415)
 		return
 	}
+	if path == "audit/incidents/response" {
+		s.response(ctx, w, r, p)
+		return
+	}
 	if path == "audit/incidents/link" {
 		s.linkIncident(ctx, w, r, p)
 		return
@@ -199,6 +203,13 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if p.Reviewer || q.Execution == "" || len(q.Execution) > 128 || q.Tool == "" || (path != "proxy" && (q.Text != "" || strings.HasPrefix(q.Tool, "proxy:"))) {
 			w.WriteHeader(400)
 			return
+		}
+		if blocked, e := held(ctx, tx, p); e != nil {
+			w.WriteHeader(503)
+			return
+		} else if blocked {
+			d = decide(100, "AGENT_ISOLATED")
+			break
 		}
 		redeem := path == "execution-grants/redeem" || (path == "proxy" && q.Approval != "")
 		id := q.Approval

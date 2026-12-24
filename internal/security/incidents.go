@@ -65,7 +65,7 @@ WITH samples AS (
  AND created>=now()-interval '24 hours' AND stage IN (SELECT 'incident/'||id FROM recent)
  AND result->>'decision'='LINK'
 )
-SELECT json_build_object('as_of',now(),'hourly',(
+SELECT json_build_object('as_of',now(),'holds',(SELECT coalesce(json_agg(a ORDER BY expires),'[]') FROM (` + activeHolds + `) a),'hourly',(
  SELECT json_agg(coalesce(c.total,0) ORDER BY h DESC)
  FROM generate_series(0,23) h LEFT JOIN (
  SELECT least(23,floor(extract(epoch FROM now()-created)/3600)::int) AS bucket,count(*) total

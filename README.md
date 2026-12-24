@@ -1,5 +1,7 @@
 # ai-governance-gateway
 
+[智能体隔离与恢复](docs/incident-response.md) 支持按工单临时隔离调用方、独立复核解除和到期自动恢复。
+
 [安全事件中心](docs/incident-center.md) 支持查看近 24 小时风险趋势、复查短时重复事件并关联整改工单。
 
 [代理运行轨迹与回执核对](docs/runtime-traces.md) 支持租户内按入口决策号追溯审批、交接、输出检查及业务回执。

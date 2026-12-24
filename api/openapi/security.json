@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Agent Security",
-    "version": "0.11.0"
+    "version": "0.12.0"
   },
   "servers": [
     {
@@ -1320,6 +1320,29 @@
                           "hits"
                         ]
                       }
+                    },
+                    "holds": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "agent": {
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "actor": {
+                            "type": "string"
+                          },
+                          "ticket": {
+                            "type": "string"
+                          },
+                          "expires": {
+                            "type": "string"
+                          }
+                        }
+                      }
                     }
                   },
                   "required": [
@@ -1420,6 +1443,90 @@
           },
           "409": {
             "description": "Already linked"
+          },
+          "415": {
+            "description": "Invalid content type or security header"
+          },
+          "503": {
+            "description": "Audit unavailable"
+          }
+        }
+      }
+    },
+    "/audit/incidents/response": {
+      "post": {
+        "summary": "Reviewer only. Hold the tenant agent for one hour using a linked incident ID, or release by hold ID as a different reviewer.",
+        "parameters": [
+          {
+            "name": "X-Security-Request",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                  },
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "hold",
+                      "release"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "action"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Action recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid reference"
+          },
+          "403": {
+            "description": "Independent reviewer required"
+          },
+          "404": {
+            "description": "Incident unavailable"
+          },
+          "409": {
+            "description": "Missing ticket, active isolation or repeated action"
           },
           "415": {
             "description": "Invalid content type or security header"

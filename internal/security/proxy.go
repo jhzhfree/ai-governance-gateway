@@ -418,6 +418,11 @@ func (s *Service) commitResult(ctx context.Context, p Principal, r Route, stage 
 	if err != nil {
 		return event, false
 	}
+	if blocked, e := held(auditCtx, tx, p); e != nil {
+		return event, false
+	} else if blocked && event.Decision == "ALLOW" {
+		event.Decision, event.Reason, event.Level, event.Score = "BLOCK", "AGENT_ISOLATED", "CRITICAL", 100
+	}
 	if event.Decision == "ALLOW" && (state.Paused || state.Revision != revision) {
 		event.Decision = "BLOCK"
 		event.Reason = "ROUTE_CHANGED"

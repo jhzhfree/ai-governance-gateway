@@ -78,4 +78,57 @@ func TestIncidentIsolationAndLink(t *testing.T) {
 	if !(a == 200 && b == 409 || a == 409 && b == 200) || strings.Count(list(viewer, 200), "SEC-43") != 1 {
 		t.Fatal(a, b)
 	}
+
+	act := func(p Principal, id, action string) int {
+		data, _ := json.Marshal(map[string]string{"id": id, "action": action})
+		w := httptest.NewRecorder()
+		s.response(ctx, w, httptest.NewRequest("POST", "/", bytes.NewReader(data)), p)
+		return w.Code
+	}
+	if act(worker, "unknown", "hold") != 403 || act(other, "unknown", "hold") != 404 || act(viewer, "out-result", "hold") != 409 {
+		t.Fatal("invalid response accepted")
+	}
+	for range 2 {
+		go func() { done <- act(viewer, "unknown", "hold") }()
+	}
+	a, b = <-done, <-done
+	if !(a == 200 && b == 409 || a == 409 && b == 200) {
+		t.Fatal(a, b)
+	}
+	var holds struct{ Holds []struct{ ID, Agent string } }
+	if json.Unmarshal([]byte(list(viewer, 200)), &holds) != nil || len(holds.Holds) != 1 || holds.Holds[0].Agent != "agent" {
+		t.Fatal(holds)
+	}
+	id := holds.Holds[0].ID
+	check := func(p Principal, want bool) {
+		tx, e := db.Begin(ctx)
+		if e != nil {
+			t.Fatal(e)
+		}
+		defer tx.Rollback(ctx)
+		if got, e := held(ctx, tx, p); e != nil || got != want {
+			t.Fatal(got, e)
+		}
+	}
+	check(worker, true)
+	out, ok := s.commitResult(ctx, worker, Route{Kind: "api", Alias: "orders"}, "proxy:api:orders/result", DecisionResult{ID: "late-result", Decision: "ALLOW"}, 0)
+	if !ok || out.Decision != "BLOCK" || out.Reason != "AGENT_ISOLATED" {
+		t.Fatal(out, ok)
+	}
+	check(Principal{Tenant: "another", Agent: "agent"}, false)
+	check(Principal{Tenant: "ops", Agent: "other"}, false)
+	second := viewer
+	second.Subject = "second"
+	if act(viewer, id, "release") != 403 || act(other, id, "release") != 404 || act(second, id, "release") != 200 || act(viewer, "unknown", "hold") != 409 {
+		t.Fatal("release or replay")
+	}
+	check(worker, false)
+	if link(viewer, "out-result", "SEC-44") != 200 || act(viewer, "out-result", "hold") != 200 || act(second, id, "release") != 404 {
+		t.Fatal("stale release")
+	}
+	check(worker, true)
+	if _, err = db.Exec(ctx, "UPDATE sec_event SET created=now()-interval '61 minutes' WHERE stage='response/hold'"); err != nil {
+		t.Fatal(err)
+	}
+	check(worker, false)
 }

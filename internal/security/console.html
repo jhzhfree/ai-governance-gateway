@@ -97,6 +97,10 @@ button:focus-visible,input:focus-visible{outline:3px solid #60adeb;outline-offse
 .incBadge.CRITICAL{background:#ffe9e7;color:#ad2638}
 .incBadge.HIGH{background:#fff2da;color:#8b5104}
 #incStatus{display:block;margin:12px 0;color:#475e76}
+#holds:not(:empty),#isolate:not([hidden]){background:#fff8ed;border:1px solid #f6d5aa;border-radius:12px;padding:16px;color:#874209;margin:14px 0;overflow-wrap:anywhere}
+#holds .incTop{border-top:1px solid #f6dfc3;padding-top:12px;margin-top:12px;flex-wrap:wrap;gap:10px}
+#holds button,#isolate button{background:white;border-color:#ebb778;color:#963c0b}
+#isolate button{margin-top:12px}
 #incDetail{overflow-wrap:anywhere}
 #incDetail dt{font-size:12px;color:#596e83}
 #incDetail dd{margin:0 0 10px}
@@ -118,7 +122,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #60adeb;outline-offse
 <section id="policy" hidden><article><h2>当前证书绑定的身份与工具权限</h2><pre id="rules"></pre></article></section>
 <section id="incidents" hidden>
 <div class="incTop"><div><h2>安全事件中心</h2><small id="incTime"></small></div><button id="incLoad" class="primary">刷新事件</button></div>
-<div id="incStats"></div>
+<div id="incStats"></div><div id="holds" aria-live="polite"></div><div id="responseStatus" role="status"></div>
 <article id="incChart" hidden><div class="incTop"><b>事件趋势 · 近 24 小时</b><small id="incPeak"></small></div><div id="hours"></div><div id="hourLabels"><span>24 小时前</span><span>18 小时前</span><span>12 小时前</span><span>6 小时前</span><span>当前</span></div></article>
 <article><div id="incFilters">
 <input id="incSearch" type="search" aria-label="搜索安全事件" placeholder="搜索智能体、主体、路由、原因或工单号">
@@ -134,6 +138,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #60adeb;outline-offse
 <div class="incTop"><h2 id="incTitle">事件详情</h2><button id="incClose">关闭</button></div>
 <dl id="incDetail"></dl>
 <form id="incForm"><input id="incTicket" required maxlength="128" pattern="[a-zA-Z0-9][a-zA-Z0-9_.:\-]{0,127}" placeholder="填写已有工单号" aria-label="关联工单号"><button class="primary">确认关联</button><small>每条事件只能关联一次。仅记录工单编号，不会创建工单或更改访问权限。</small></form>
+<div id="isolate" hidden><b>临时隔离智能体</b><div>本租户所有应用将暂停该智能体的新任务授权和代理调用。1 小时后自动解除，提前解除需另一位复核员确认。</div><button id="holdAgent">隔离 1 小时</button></div>
 <div id="incError" role="alert"></div>
 </dialog>
 <section id="events" hidden><article><h2>近七日风险趋势 · UTC</h2><p>按租户统计审计事件，今天仅计至查询时刻。条形表示拦截占比，各原因可能与拦截数重叠。</p>
@@ -348,10 +353,43 @@ async function review(id){
 }
 const incidentKinds={ACCESS:'访问控制',CONTENT:'数据与内容',POLICY:'策略拦截',RECEIPT:'异常回执'}
 const incidentLevels={CRITICAL:'严重',HIGH:'高风险',MEDIUM:'中风险'}
-const incidentReasons={ROUTE_NOT_PERMITTED:'路由不可用或未获许可',MODE_MISMATCH:'执行模式不符',IAM_DENIED:'身份或授权校验未通过',CREDENTIAL_REQUIRED:'凭证缺失或格式错误',INVALID_GRANT:'审批凭证无效',OPA_DENIED:'外部策略拒绝',NO_GRANT:'未获授权',SECRET:'敏感凭证',PII:'个人信息',INJECTION:'提示注入',ROUTE_TERM:'路由禁用词',ROUTE_PAUSED:'路由已停用',ROUTE_INPUT_LIMIT:'输入超限',UNKNOWN:'回执未知',UPSTREAM_OUTCOME_UNKNOWN:'上游结果未知'}
+const incidentReasons={AGENT_ISOLATED:'智能体隔离中',ROUTE_NOT_PERMITTED:'路由不可用或未获许可',MODE_MISMATCH:'执行模式不符',IAM_DENIED:'身份或授权校验未通过',CREDENTIAL_REQUIRED:'凭证缺失或格式错误',INVALID_GRANT:'审批凭证无效',OPA_DENIED:'外部策略拒绝',NO_GRANT:'未获授权',SECRET:'敏感凭证',PII:'个人信息',INJECTION:'提示注入',ROUTE_TERM:'路由禁用词',ROUTE_PAUSED:'路由已停用',ROUTE_INPUT_LIMIT:'输入超限',UNKNOWN:'回执未知',UPSTREAM_OUTCOME_UNKNOWN:'上游结果未知'}
 let incidentData,incidentPage=0
 const incidentFilters=['incSearch','incSeverity','incKind','incFlag']
+async function respondToIncident(e,action,button){
+ const holding=action==='hold'
+ if(!confirm((holding?'确认在本租户隔离 1 小时':'确认已完成复核并提前解除隔离')+'？ '+e.agent+' · '+e.ticket))return
+ button.disabled=true
+ $('incClose').disabled=true
+ try{
+  await api('audit/incidents/response',{id:e.id,action})
+  if(holding)$('incDialog').close()
+  await loadIncidents()
+  $('responseStatus').textContent=holding?'已登记隔离，请核对到期时间。':'已解除隔离，后续调用仍须通过身份和策略校验。'
+ }catch{
+  $(holding?'incError':'responseStatus').textContent='未能确认处置结果，请刷新并核对复核身份与最新状态。'
+ }finally{button.disabled=false;$('incClose').disabled=false}
+}
+function renderHolds(){
+ const box=$('holds'),holds=incidentData.holds||[]
+ box.replaceChildren()
+ if(!holds.length)return
+ textNode(box,'b','隔离中的智能体 · '+holds.length)
+ for(const h of holds){
+  const line=textNode(box,'div','');line.className='incTop'
+  const info=textNode(line,'div','')
+  textNode(info,'b',h.agent+' · '+h.ticket)
+  textNode(info,'div',h.actor+' 发起 · '+localTime(h.expires)+' 到期')
+  if(h.actor===subject)textNode(line,'small','提前解除需其他复核员确认')
+  else{
+   const button=textNode(line,'button','复核并解除')
+   button.onclick=()=>respondToIncident(h,'release',button)
+  }
+ }
+}
 function incidentDetails(e){
+ $('isolate').hidden=!e.ticket||!e.agent||subject===e.actor||(incidentData.holds||[]).some(h=>h.agent===e.agent)
+ $('holdAgent').onclick=()=>respondToIncident(e,'hold',$('holdAgent'))
  const box=$('incDetail');box.replaceChildren()
  for(const [k,v] of [['事件编号',e.id],['时间',localTime(e.created)],['主体 / 智能体',e.actor+' / '+(e.agent||'—')],['应用',e.application_id],['审计阶段',e.stage],['原因',e.reason],['5 分钟同类事件',e.hits],['关联工单',e.ticket]]){
   if(v!=null){textNode(box,'dt',k);textNode(box,'dd',v)}
@@ -438,6 +476,7 @@ function stats(data){
 }
 async function loadIncidents(){
  if($('incLoad').disabled)return
+ $('holds').replaceChildren();$('responseStatus').textContent=''
  $('incLoad').disabled=true
  $('incChart').hidden=true
  $('incStats').replaceChildren();$('incList').replaceChildren()
@@ -448,7 +487,7 @@ async function loadIncidents(){
  try{
   incidentData=await api('audit/incidents')
   $('incTime').textContent='近 24 小时 · 截至 '+localTime(incidentData.as_of)
-  stats(incidentData);renderIncidents()
+  stats(incidentData);renderHolds();renderIncidents()
  }catch{$('incStatus').textContent='无法读取事件，请检查复核权限或稍后重试。'}
  finally{$('incLoad').disabled=false}
 }
