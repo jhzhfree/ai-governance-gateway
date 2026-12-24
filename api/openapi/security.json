@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Agent Security",
-    "version": "0.9.0"
+    "version": "0.10.0"
   },
   "servers": [
     {
@@ -1010,6 +1010,185 @@
           }
         },
         "description": "Last 168 hours, up to 10000 recent samples for the tenant, application and route. Counts include approval requests and redemptions. Returns up to ten instrumented publications across the retained history."
+      }
+    },
+    "/audit/traces/{decision_id}": {
+      "get": {
+        "summary": "Tenant reviewer only. Trace a proxy ingress decision, without upstream calls. Latest 30 events per decision category plus the selected ingress.",
+        "parameters": [
+          {
+            "name": "decision_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Stored proxy evidence, dispatch and business status. A null business status does not establish success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "decision_id",
+                    "subject",
+                    "agent",
+                    "scope",
+                    "application_id",
+                    "execution_id",
+                    "execution_mode",
+                    "delegation_id",
+                    "protection_id",
+                    "revision",
+                    "policy_version",
+                    "approval_id",
+                    "approval_state",
+                    "dispatch_id",
+                    "dispatched_at",
+                    "business_status",
+                    "invocation_id",
+                    "changed_at",
+                    "truncated",
+                    "events"
+                  ],
+                  "properties": {
+                    "decision_id": {
+                      "type": "string"
+                    },
+                    "subject": {
+                      "type": "string"
+                    },
+                    "agent": {
+                      "type": "string"
+                    },
+                    "scope": {
+                      "type": "string"
+                    },
+                    "application_id": {
+                      "type": "string"
+                    },
+                    "execution_id": {
+                      "type": "string"
+                    },
+                    "execution_mode": {
+                      "type": "string"
+                    },
+                    "delegation_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "protection_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "revision": {
+                      "type": "integer"
+                    },
+                    "policy_version": {
+                      "type": "string"
+                    },
+                    "approval_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "approval_state": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "dispatch_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "dispatched_at": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "business_status": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "invocation_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "changed_at": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    },
+                    "events": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "created",
+                          "actor",
+                          "stage",
+                          "decision",
+                          "reason"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "created": {
+                            "type": "string"
+                          },
+                          "actor": {
+                            "type": "string"
+                          },
+                          "stage": {
+                            "type": "string"
+                          },
+                          "decision": {
+                            "type": "string"
+                          },
+                          "reason": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid decision ID"
+          },
+          "404": {
+            "description": "Unavailable to this reviewer"
+          },
+          "503": {
+            "description": "Audit store unavailable"
+          }
+        }
       }
     }
   },

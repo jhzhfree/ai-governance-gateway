@@ -20,6 +20,9 @@ func TestSecurityContract(t *testing.T) {
 	if _, ok := doc.Security[0]["mtls"]; !ok {
 		t.Fatal("missing client certificate requirement")
 	}
+	if trace := doc.Paths.Find("/audit/traces/{decision_id}"); trace == nil || trace.Get == nil || trace.Get.Security != nil || len(trace.Get.Parameters) != 1 {
+		t.Fatal("missing reviewer trace")
+	}
 	for _, path := range []string{"/detect/input", "/detect/output", "/mcp/authorize", "/execution-grants/redeem", "/rag/check"} {
 		item := doc.Paths.Find(path)
 		if item == nil || item.Post == nil || item.Post.Security != nil || item.Post.RequestBody == nil {

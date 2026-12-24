@@ -150,7 +150,8 @@ func TestApprovedTicketRecovery(t *testing.T) {
 		t.Fatal(unknown)
 	}
 	s = start()
-	if call("worker", "proxy", q, 200)["decision"] != "BLOCK" {
+	replay := call("worker", "proxy", q, 200)
+	if replay["decision"] != "BLOCK" {
 		t.Fatal("approval replay")
 	}
 	// During an incident, stop new writes while preserving authenticated reconciliation.
@@ -183,6 +184,33 @@ func TestApprovedTicketRecovery(t *testing.T) {
 		}
 	}
 	call("worker", "proxy", check, 502)
+	for _, id := range []string{approval["decision_id"], unknown["decision_id"], replay["decision_id"]} {
+		w := httptest.NewRecorder()
+		s.get(t.Context(), w, reviewer, "audit/traces/"+id)
+		var trace struct {
+			Dispatch string `json:"dispatch_id"`
+			Business string `json:"business_status"`
+			Approval string `json:"approval_state"`
+			Events   []struct{ Decision string }
+		}
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &trace) != nil || strings.Contains(w.Body.String(), "maintenance") || strings.Contains(w.Body.String(), "binding") {
+			t.Fatalf("invalid trace status %d", w.Code)
+		}
+		if id == replay["decision_id"] {
+			if trace.Dispatch != "" || trace.Business != "" || len(trace.Events) != 1 {
+				t.Fatal("replay inherited original dispatch")
+			}
+		} else if trace.Dispatch != unknown["decision_id"] || trace.Business != "SUCCESS" || trace.Approval != "redeemed" || len(trace.Events) < 6 || trace.Events[1].Decision != "APPROVED" {
+			t.Fatalf("incomplete approval trace: %+v", trace)
+		}
+	}
+	for _, principal := range []Principal{worker, {Tenant: "other", Reviewer: true}} {
+		w := httptest.NewRecorder()
+		s.get(t.Context(), w, principal, "audit/traces/"+unknown["decision_id"])
+		if w.Code != 404 {
+			t.Fatal("trace visible outside reviewer tenant")
+		}
+	}
 	if posts.Load() != 1 || gets.Load() != 4 {
 		t.Fatal("unexpected traffic", posts.Load(), gets.Load())
 	}

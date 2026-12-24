@@ -31,10 +31,48 @@ dialog{border:1px solid #cad7df;border-radius:14px;width:min(92%,540px);padding:
 .ruleEditor summary{cursor:pointer;color:#00685f}
 .ruleEditor input[type=checkbox]{width:auto!important}
 .ruleEditor pre{margin:4px 0;background:#eef6f6;padding:10px}
+body{background:#f3f6fb;color:#172e49;font-family:Inter,"Noto Sans CJK SC",system-ui,sans-serif;font-size:14px}
+header{background:linear-gradient(110deg,#122941,#122139)}
+header div,main{max-width:1320px;padding:20px clamp(16px,4vw,52px)}
+header span{overflow-wrap:anywhere}
+article{border-color:#dfe6ef;box-shadow:0 3px 7px #20395205}
+nav{gap:8px;overflow:auto;flex-wrap:nowrap}
+nav button{flex:none;padding:12px}
+button:focus-visible,input:focus-visible{outline:3px solid #60adeb;outline-offset:2px}
+#traceSearch{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+#traceSearch input{border:1px solid #cad7df;border-radius:8px;flex:1;min-width:140px;padding:11px;font:inherit;color:inherit}
+#traceSearch+small{display:block;margin-top:10px}
+#traceGrid{display:grid;grid-template-columns:minmax(280px,0.85fr) minmax(0,1.6fr);gap:18px;align-items:start}
+#traceGrid article{min-width:0}
+#trace [hidden]{display:none}
+#trace dl{margin:0}
+#trace dt{font-size:12px;color:#576f81;margin-top:13px}
+#trace dd{margin:1px 0;overflow-wrap:anywhere;font-weight:550}
+#traceHead{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between}
+#traceHead h2{margin:0;overflow-wrap:anywhere}
+#traceSummary{background:#edf4ff;color:#244e85;border-radius:10px;padding:16px;margin:16px 0;font-weight:600}
+#traceSummary[data-tone=warn]{background:#fff2dc;color:#87500c}
+#traceSummary[data-tone=bad]{background:#ffebea;color:#a32b38}
+#traceSummary[data-tone=ok]{background:#dcf7ef;color:#08675a}
+#traceSteps{list-style:none;padding:0 0 0 8px;margin:0}
+#traceSteps li{padding:0 0 19px 23px;position:relative;border-left:2px solid #e0e8f2;overflow-wrap:anywhere}
+#traceSteps li:last-child{padding-bottom:0;border-left-color:transparent}
+#traceSteps li:before{content:'';position:absolute;top:6px;left:-7px;width:12px;height:12px;border-radius:50%;background:var(--dot,#4176c9);box-shadow:0 0 0 4px white}
+#traceSteps li[data-tone=bad]{--dot:#cb3945}
+#traceSteps li[data-tone=ok]{--dot:#099e89}
+#traceSteps li[data-tone=warn]{--dot:#dc9014}
+#traceSteps time{color:#576f81;font-size:12px}
+#traceSteps code{font-size:12px;color:#415a73;white-space:normal}
+#traceSteps b{color:var(--dot,#315789)}
+#traceSteps .row{justify-content:space-between;gap:4px}
+#traceSteps small{display:block}
+#trace .hint{margin:16px 0 0;font-size:12px}
+.traceLink{font-size:13px;color:#087567;padding:5px 10px}
+@media(max-width:780px){#traceGrid{display:flex;flex-direction:column-reverse;gap:0;align-items:stretch}#traceSearch input{width:100%;flex-basis:100%}#trace h2{font-size:16px}header div{gap:8px}h1{font-size:23px}}
 </style>
 <header><div><svg viewBox="0 0 32 34" fill="none" stroke="#52dec7" stroke-width="2.6"><path d="M16 2L29 7V16Q29 25 16 32Q3 25 3 16V7Z"/><path d="M9 16l5 5 9-10"/></svg><b>AI 安全护栏</b><span id="identity">正在验证身份</span></div></header>
 <main><h1>Agent 行为治理</h1><p id="version"></p>
-<nav><button class="active" data-page="lab">安全检测</button><button data-page="policy">授权范围</button><button data-page="events" hidden>审批与审计</button><button data-page="ledger" hidden>业务回执</button><button data-page="controls" hidden>路由管控</button></nav>
+<nav><button class="active" data-page="lab">安全检测</button><button data-page="policy">授权范围</button><button data-page="events" hidden>审批与审计</button><button data-page="trace" hidden>运行轨迹</button><button data-page="ledger" hidden>业务回执</button><button data-page="controls" hidden>路由管控</button></nav>
 <section id="lab"><div class="grid"><article><h2>检测内容</h2>
 <div class="row"><select aria-label="检测阶段" id="stage"><option value="detect/input">模型输入</option><option value="detect/output">模型输出</option><option value="rag/check">知识片段</option><option value="mcp/check-result">工具返回</option></select>
 <button id="sample">填入注入样例</button></div>
@@ -44,12 +82,26 @@ dialog{border:1px solid #cad7df;border-radius:14px;width:min(92%,540px);padding:
 <section id="policy" hidden><article><h2>当前证书绑定的身份与工具权限</h2><pre id="rules"></pre></article></section>
 <section id="events" hidden><article><h2>近七日风险趋势 · UTC</h2><p>按租户统计审计事件，今天仅计至查询时刻。条形表示拦截占比，各原因可能与拦截数重叠。</p>
 <table><thead><tr><th>日期</th><th>全部</th><th>拦截</th><th>要求审批</th><th>输入超限</th><th>敏感信息</th><th>注入</th></tr></thead><tbody id="trendRows"></tbody></table></article><article><div class="row"><b>最近 100 条风险与操作记录</b><select id="auditFilter" aria-label="审计筛选"><option value="all">全部事件</option><option value="result">代理返回检查</option><option value="block">已拦截</option></select><button id="refresh">刷新</button></div><b id="riskStats"></b><h2>代理调用链</h2><div id="chains"></div><p>仅显示最近 100 条记录中的阶段，缺少结果时请核对上游。</p><table><thead><tr><th>时间</th><th>主体</th><th>阶段</th><th>决策</th><th>风险</th><th>原因</th><th>审批</th></tr></thead><tbody id="rows"></tbody></table></article></section>
+<section id="trace" hidden>
+<article>
+<h2>运行轨迹查询</h2>
+<form id="traceSearch"><input id="traceId" required pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,127}" maxlength="128" placeholder="输入代理入口决策号" aria-label="代理入口决策号"><button class="primary">查询轨迹</button></form>
+<small>仅查询当前租户已保存的审计记录。查询不会重新派发请求，也不会触发上游查单。</small>
+<div id="traceStatus" role="status"></div>
+</article>
+<div id="traceContent" hidden><div id="traceGrid">
+<article><h2>执行身份与策略</h2><dl id="traceFacts"></dl></article>
+<article><div id="traceHead"><h2 id="traceScope"></h2><small id="traceCount"></small></div>
+<div id="traceSummary"></div><ol id="traceSteps"></ol>
+<p class="hint">派发登记表示已预留本次执行。输出检查和业务完成分别核验。回执状态不明时请按原执行号查单，勿重复提交。</p>
+</article></div></div>
+</section>
 <section id="ledger" hidden><article>
 <div class="row"><h2>业务回执</h2><select id="filter" aria-label="回执状态"><option value="all">全部状态</option><option value="open">待核实与处理中</option><option value="failed">未成功</option><option value="done">已成功</option></select>
 <button id="reload">刷新台账</button></div>
 <p>最近更新的 100 条记录 · 仅显示已保存的状态。结果未知时请按原执行号查单，勿重新提交。</p>
 <b id="counts" aria-live="polite"></b>
-<table><thead><tr><th>更新时间</th><th>主体</th><th>执行号</th><th>业务状态</th><th>决策号</th><th>EAC 调用号</th></tr></thead><tbody id="receipts"></tbody></table>
+<table><thead><tr><th>更新时间</th><th>主体</th><th>执行号</th><th>业务状态</th><th>决策号</th><th>EAC 调用号</th><th>追溯</th></tr></thead><tbody id="receipts"></tbody></table>
 </article></section>
 <section id="controls" hidden><article>
 <div class="row"><h2>路由管控</h2><button id="reloadRoutes">刷新</button></div>
@@ -206,6 +258,7 @@ async function load(){
  $('version').textContent='应用 '+p.application_id+'  ·  策略版本 '+cfg.policy_version.slice(0,15)+'  ·  双向 TLS'
  document.querySelector('[data-page=controls]').hidden=!(p.route_admin&&p.reviewer&&cfg.has_registry)
  $('rules').textContent=JSON.stringify(p,null,2)
+ document.querySelector('[data-page=trace]').hidden=!p.reviewer
  document.querySelector('[data-page=ledger]').hidden=!p.reviewer
  document.querySelector('[data-page=events]').hidden=!p.reviewer
 }
@@ -235,6 +288,101 @@ async function review(id){
  }
  $('review').showModal()
 }
+function traceLink(id){
+ const button=document.createElement('button')
+ button.textContent='运行轨迹'
+ button.className='traceLink'
+ button.onclick=()=>{
+  document.querySelector('[data-page=trace]').click()
+  $('traceId').value=id
+  loadTrace(id)
+  $('traceId').focus()
+ }
+ return button
+}
+function textNode(parent,tag,value){
+ const child=document.createElement(tag)
+ child.textContent=value
+ parent.append(child)
+ return child
+}
+const localTime=t=>new Date(t).toLocaleString('zh-CN',{hour12:false})
+const businessLabels={QUEUED:'队列等待',LEASED:'已领取',DISPATCHING:'派发中',RUNNING:'执行中',SUCCESS:'业务成功',FAILED:'业务失败',DENIED:'业务拒绝',REJECTED:'业务驳回',CANCELLED:'已取消',EXPIRED:'已过期',UNKNOWN:'结果未知',PENDING_APPROVAL:'业务待审批'}
+function showTrace(x){
+ const facts=$('traceFacts'),steps=$('traceSteps')
+ facts.replaceChildren();steps.replaceChildren()
+ const approval={pending:'待审批',approved:'已批准',rejected:'已拒绝',cancelled:'已撤销',expired:'已过期',redeemed:'已兑换'}[x.approval_state]||x.approval_state
+ const mode={autonomous:'自主执行',on_behalf_of:'代表用户执行'}[x.execution_mode]
+ for(const [label,value] of [
+  ['执行模式',mode],['应用',x.application_id],['智能体',x.agent],['调用主体',x.subject],
+  ['执行号',x.execution_id],['委托编号',x.delegation_id],['防护登记',x.protection_id],
+  ['路由版本',x.revision],['策略版本',x.policy_version],['审批编号',x.approval_id],
+  ['审批状态',approval],['派发决策号',x.dispatch_id],['业务调用号',x.invocation_id],
+  ['回执更新时间',x.changed_at&&localTime(x.changed_at)]
+ ]){
+  if(value==null)continue
+  textNode(facts,'dt',label);textNode(facts,'dd',value)
+ }
+ $('traceScope').textContent=x.scope
+ const list=x.events.slice()
+ if(x.dispatch_id)list.push({decision:'DISPATCH',created:x.dispatched_at,stage:x.scope,id:x.dispatch_id,actor:x.subject})
+ if(x.dispatch_id){
+  const at=list.findIndex(e=>e.id===x.dispatch_id)
+  const dispatch=list.pop()
+  list.splice(at+1,0,dispatch)
+ }
+ $('traceCount').textContent=list.length+' 个节点'+(x.truncated?' · 部分重复事件已省略':'')
+ const labels={APPROVAL:'提交审批',APPROVED:'审批通过',CANCELLED:'审批撤销',REJECTED:'审批驳回',DISPATCH:'派发登记',RECEIPT:'业务回执',BLOCK:'已拦截',ALLOW:'入口放行'}
+ const failed=['FAILED','DENIED','REJECTED','CANCELLED','EXPIRED']
+ for(const e of list){
+  const item=document.createElement('li')
+  const head=textNode(item,'div','');head.className='row'
+  let title=labels[e.decision]||e.decision
+  if(e.stage.endsWith('/result'))title='输出检查 · '+(e.decision==='ALLOW'?'通过':'拦截')
+  if(e.stage.includes('/handoff/'))title='智能体交接 · '+(e.decision==='ALLOW'?'通过':'拦截')
+  if(e.reason==='REDEEMED')title='审批凭证兑换'
+  if(e.decision==='RECEIPT')title+=' · '+(businessLabels[e.reason]||e.reason)
+  item.dataset.tone=e.decision==='BLOCK'||failed.includes(e.decision)||failed.includes(e.reason)?'bad':
+   e.decision==='APPROVAL'||(e.decision==='RECEIPT'&&e.reason!=='SUCCESS')?'warn':
+   ['APPROVED','ALLOW','RECEIPT'].includes(e.decision)?'ok':''
+  textNode(head,'b',title)
+  textNode(head,'time',localTime(e.created))
+  textNode(item,'code',[e.actor,e.stage,e.reason].filter(Boolean).join('  ·  '))
+  textNode(item,'small',e.id)
+  steps.append(item)
+ }
+ const summary=$('traceSummary')
+ const blocked=list.find(e=>e.decision==='BLOCK')
+ const status=x.business_status
+ let message='未找到派发登记',tone='warn'
+ if(status){
+  message=(businessLabels[status]||'业务状态')+' · '+status
+  tone=status==='SUCCESS'?'ok':failed.includes(status)?'bad':'warn'
+ }else if(blocked){
+  message='拦截 · '+blocked.reason;tone='bad'
+ }else if(list.some(e=>e.stage.endsWith('/result')&&e.decision==='ALLOW')){
+  message='输出检查通过 · 无独立业务回执';tone=''
+ }else if(x.dispatch_id)message='已登记派发 · 未找到最终结果'
+ else if(x.approval_state)message='审批状态 '+approval+' · 未找到派发登记'
+ summary.dataset.tone=tone;summary.textContent=message
+ $('traceContent').hidden=false
+}
+let traceGeneration=0
+async function loadTrace(id){
+ const generation=++traceGeneration
+ $('traceContent').hidden=true
+ $('traceStatus').textContent='正在核对审计记录…'
+ try{
+  const x=await api('audit/traces/'+encodeURIComponent(id))
+  if(generation!==traceGeneration)return
+  showTrace(x)
+  $('traceStatus').textContent=''
+ }catch(e){
+  if(generation===traceGeneration)$('traceStatus').textContent='无法读取轨迹，请核对入口决策号与复核权限。'
+ }
+}
+$('traceId').oninput=()=>{traceGeneration++;$('traceContent').hidden=true;$('traceStatus').textContent=''}
+$('traceSearch').onsubmit=e=>{e.preventDefault();loadTrace($('traceId').value)}
 let receipts=[]
 function renderLedger(){
  const rows=$('receipts');rows.replaceChildren()
@@ -246,6 +394,7 @@ function renderLedger(){
   if(!['all',group].includes($('filter').value))continue
   const row=rows.insertRow()
   for(const v of [new Date(r.changed_at).toLocaleString(),r.subject,r.execution_id,state,r.decision_id,r.invocation_id||'待确认'])row.insertCell().textContent=v
+  row.insertCell().append(traceLink(r.decision_id))
   row.cells[3].style.color={open:'#925200',done:'#00766d',failed:'#b22e34'}[group]
  }
  $('counts').textContent='共 '+receipts.length+' 条 · 未完结 '+pending+' 条 · 当前显示 '+rows.rows.length+' 条'
@@ -265,7 +414,7 @@ function overview(events){
  const groups=new Map()
  for(const e of events){
   if(!e.stage.startsWith('proxy:'))continue
-  const id=e.result.decision_id.replace(/(-hop-[0-9]+)?-result$/,'')
+  const id=e.stage.split('/receipt/')[1]||e.result.decision_id.replace(/(-hop-[0-9]+)?-result$/,'')
   if(!groups.has(id))groups.set(id,[])
   groups.get(id).unshift(e)
  }
@@ -280,6 +429,7 @@ function overview(events){
    line.textContent=new Date(e.created).toLocaleString()+' · '+e.stage+' · '+e.result.reason
    detail.append(line)
   }
+  detail.append(traceLink(id))
   panel.append(detail)
  }
 }

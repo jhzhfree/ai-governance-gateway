@@ -333,6 +333,13 @@ func (s *Service) get(ctx context.Context, w http.ResponseWriter, p Principal, p
 	case path == "policies":
 		respond(w, map[string]any{"policy_version": s.policy, "principal": p, "has_registry": s.registry != nil})
 		return
+	case strings.HasPrefix(path, "audit/traces/") && p.Reviewer:
+		id := strings.TrimPrefix(path, "audit/traces/")
+		if !agentID.MatchString(id) {
+			w.WriteHeader(400)
+			return
+		}
+		err = s.db.QueryRow(ctx, traceSQL, p.Tenant, id).Scan(&data)
 	case path == "audit/receipts" && p.Reviewer:
 		err = s.db.QueryRow(ctx, `SELECT coalesce(json_agg(r ORDER BY changed_at DESC, decision_id),'[]') FROM (
  SELECT d.subject,d.execution AS execution_id,d.decision_id,b.business_status,b.upstream_id AS invocation_id,b.changed_at
