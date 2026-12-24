@@ -43,6 +43,8 @@ type Registry struct {
 	client      *http.Client
 }
 type entitlement struct {
+	// Part of the approval digest. Unmanaged bindings retain their original encoding.
+	Assignment  string `json:"assignment_version,omitempty"`
 	Active      bool   `json:"active"`
 	Agent       string `json:"agent_id"`
 	Subject     string `json:"local_subject"`

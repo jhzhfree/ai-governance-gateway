@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sync/atomic"
 	"testing"
 
 	"github.com/jhzhfree/ai-governance-gateway/internal/testutil"
@@ -54,8 +55,10 @@ func TestRouteControlBoundaries(t *testing.T) {
 	change := func(rev int, paused bool) map[string]any {
 		return map[string]any{"scope": scope, "revision": rev, "paused": paused, "policy_version": s.policy}
 	}
+	var assignment atomic.Value
+	assignment.Store("group:1")
 	iam := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		respond(w, entitlement{Active: true, Application: "app", Subject: "owner", Agent: "worker", Scope: scope, Revision: 1, Epoch: "epoch", Credential: "cred", Method: "DPOP"})
+		respond(w, entitlement{Assignment: assignment.Load().(string), Active: true, Application: "app", Subject: "owner", Agent: "worker", Scope: scope, Revision: 1, Epoch: "epoch", Credential: "cred", Method: "DPOP"})
 	}))
 	defer iam.Close()
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -110,6 +113,11 @@ func TestRouteControlBoundaries(t *testing.T) {
 		}
 		q.Approval = d.Approval
 		return q
+	}
+	priorGroup := approve("before-group-update")
+	assignment.Store("group:2")
+	if got := proxy(priorGroup); got.Reason != "INVALID_GRANT" {
+		t.Fatal("assignment change did not invalidate approval", got)
 	}
 	old := approve("old")
 	codes := make(chan int, 2)

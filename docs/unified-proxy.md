@@ -21,7 +21,7 @@ AKB 正文使用独立的 [受控知识片段检索](governed-passages.md) 路�
 
 启用代理前必须执行迁移至 006。Agent 路由需设置 caller_agent_id 并使用 DPoP。停用、审批失效及升级步骤见[路由管控](route-controls.md)。
 
-1. 在 Agent IAM 运行 V2 迁移，参照[接入手册](https://github.com/jhzhfree/agent-iam/blob/feat/agent-guardrails-v1/docs/zh-CN/gateway-access.md)配置应用、代理范围和凭证。应用资源、registry 的 audience、DPoP 的 htu 均须匹配对外 POST /api/v1/security/proxy 的完整 URL。
+1. 在 Agent IAM 执行 Flyway 迁移至 V3，参照[接入手册](https://github.com/jhzhfree/agent-iam/blob/feat/agent-guardrails-v1/docs/zh-CN/gateway-access.md)配置应用、代理范围和凭证。应用资源、registry 的 audience、DPoP 的 htu 均须匹配对外 POST /api/v1/security/proxy 的完整 URL。
 2. 配置 AIGW_DATABASE_URL 并执行 `go run ./cmd/guardrails migrate`。002 增加执行号唯一约束。按[基础部署](guardrails.md)提供 SEC_CERT、SEC_KEY、SEC_CLIENT_CA 及 SEC_LISTEN。显式设置 SEC_REGISTRY 为[路由文件](../deploy/security/registry.example.json)的路径，SEC_POLICY 为[证书授权映射](../deploy/security/proxy-policy.example.json)的路径。未设置 SEC_REGISTRY 时不开启此功能。当前每个实例只有一个 IAM 应用，按租户隔离部署。
 3. 替换示例中的测试 UUID、域名、URI SAN、端点和资源。工具标识为 proxy:类型:别名，资源、版本、操作需同时匹配。LLM 与 Agent 不接收工具参数。MCP 仅接收列出的必填枚举。将应用校验密钥注入 SEC_IAM_SECRET，为每个后端独立设置 SEC_UPSTREAM_ 开头的凭证变量。示例共用的测试凭证仅供回环模拟。正式部署启用 HTTPS、独立上游凭证与出口限制。客户端不能指定上游、认证头、价格或模型。
 4. 运行 `go run ./cmd/guardrails`。已有 Compose 演示默认没有挂载注册表；若使用 OPA 需另行允许对应的 proxy 工具并同步版本。示例 OPA 仅允许原有两个工具。容器中的回环地址只指向本网络命名空间。
@@ -50,3 +50,8 @@ AKB 正文使用独立的 [受控知识片段检索](governed-passages.md) 路�
 ## 固定多跳委派
 
 [接入和异常处置](agent-chains.md)配套提供[路由注册表](../deploy/security/chain-registry.example.json)和[证书授权映射](../deploy/security/chain-proxy-policy.example.json)。生产环境为每个目标配置专用最小权限凭证。
+
+
+## 应用权限组
+
+Agent IAM V3 支持[应用权限组和离岗验收](https://github.com/jhzhfree/agent-iam/blob/feat/agent-guardrails-v1/docs/zh-CN/application-groups.md)。升级时先让全部网关识别可选 assignment_version，再升级全部 IAM 服务，最后分组。分组授权由 IAM 在线验证，网关将分配版本纳入审批摘要。组变更不会替代绑定代次，不改变原有回执所有权。查单仍需当前授权，恢复权限不能复用旧审批。
