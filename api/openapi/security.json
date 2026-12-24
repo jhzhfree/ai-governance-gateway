@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Agent Security",
-    "version": "0.10.0"
+    "version": "0.11.0"
   },
   "servers": [
     {
@@ -1187,6 +1187,245 @@
           },
           "503": {
             "description": "Audit store unavailable"
+          }
+        }
+      }
+    },
+    "/audit/incidents": {
+      "get": {
+        "summary": "Reviewer tenant only. Rolling 24h totals and hourly counts oldest first. Latest 200 incidents, rolling five-minute counts per actor, agent, application, scope and reason.",
+        "responses": {
+          "200": {
+            "description": "Risk summary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "total": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "critical": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "bursts": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "actors": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "as_of": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "hourly": {
+                      "type": "array",
+                      "minItems": 24,
+                      "maxItems": 24,
+                      "items": {
+                        "type": "integer"
+                      }
+                    },
+                    "items": {
+                      "type": "array",
+                      "maxItems": 200,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "created": {
+                            "type": "string"
+                          },
+                          "actor": {
+                            "type": "string"
+                          },
+                          "agent": {
+                            "type": "string"
+                          },
+                          "stage": {
+                            "type": "string"
+                          },
+                          "decision": {
+                            "type": "string"
+                          },
+                          "reason": {
+                            "type": "string"
+                          },
+                          "category": {
+                            "type": "string",
+                            "enum": [
+                              "ACCESS",
+                              "CONTENT",
+                              "POLICY",
+                              "RECEIPT"
+                            ]
+                          },
+                          "severity": {
+                            "type": "string",
+                            "enum": [
+                              "CRITICAL",
+                              "HIGH",
+                              "MEDIUM"
+                            ]
+                          },
+                          "scope": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "application_id": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "trace_id": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "ticket": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "hits": {
+                            "type": "integer",
+                            "minimum": 1
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "created",
+                          "actor",
+                          "agent",
+                          "stage",
+                          "decision",
+                          "reason",
+                          "category",
+                          "severity",
+                          "scope",
+                          "application_id",
+                          "trace_id",
+                          "ticket",
+                          "hits"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "total",
+                    "critical",
+                    "bursts",
+                    "actors",
+                    "as_of",
+                    "hourly",
+                    "items"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Reviewer required"
+          },
+          "503": {
+            "description": "Audit unavailable"
+          }
+        }
+      }
+    },
+    "/audit/incidents/link": {
+      "post": {
+        "summary": "Reviewer only. Record one external ticket reference for a recent incident. Does not call the ticket system.",
+        "parameters": [
+          {
+            "name": "X-Security-Request",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                  },
+                  "ticket": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+                  }
+                },
+                "required": [
+                  "id",
+                  "ticket"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Reference recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                    },
+                    "ticket": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "ticket"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid reference"
+          },
+          "403": {
+            "description": "Reviewer required"
+          },
+          "404": {
+            "description": "Incident unavailable"
+          },
+          "409": {
+            "description": "Already linked"
+          },
+          "415": {
+            "description": "Invalid content type or security header"
+          },
+          "503": {
+            "description": "Audit unavailable"
           }
         }
       }

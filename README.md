@@ -1,5 +1,7 @@
 # ai-governance-gateway
 
+[安全事件中心](docs/incident-center.md) 支持查看近 24 小时风险趋势、复查短时重复事件并关联整改工单。
+
 [代理运行轨迹与回执核对](docs/runtime-traces.md) 支持租户内按入口决策号追溯审批、交接、输出检查及业务回执。
 
 [执行模式、业务工具配置与强制防护验收](docs/execution.md) · [接入清单样例](deploy/security/business-tools.example.json)

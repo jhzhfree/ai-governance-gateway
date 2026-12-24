@@ -102,6 +102,10 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(415)
 		return
 	}
+	if path == "audit/incidents/link" {
+		s.linkIncident(ctx, w, r, p)
+		return
+	}
 	if path == "proxy/controls" {
 		s.controls(ctx, w, r, p)
 		return
@@ -129,11 +133,11 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var ok bool
 		route, ok = s.registry.find(p, q.Tool)
 		if !ok {
-			w.WriteHeader(403)
+			s.rejectProxy(ctx, w, p, 403, "ROUTE_NOT_PERMITTED", "")
 			return
 		}
 		if q.Mode != route.Mode {
-			w.WriteHeader(403)
+			s.rejectProxy(ctx, w, p, 403, "MODE_MISMATCH", route.scope())
 			return
 		}
 		plainMCP := route.Kind == "api" || route.Kind == "mcp" && route.AKB == nil
@@ -144,6 +148,14 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		var status int
 		access, status = s.registry.verify(ctx, r, p, route, q.Execution)
+		if status == 401 || status == 403 {
+			reason := "IAM_DENIED"
+			if status == 401 {
+				reason = "CREDENTIAL_REQUIRED"
+			}
+			s.rejectProxy(ctx, w, p, status, reason, route.scope())
+			return
+		}
 		if status != 0 {
 			w.WriteHeader(status)
 			return
@@ -345,6 +357,8 @@ func (s *Service) get(ctx context.Context, w http.ResponseWriter, p Principal, p
  SELECT d.subject,d.execution AS execution_id,d.decision_id,b.business_status,b.upstream_id AS invocation_id,b.changed_at
  FROM sec_dispatch d JOIN sec_business_receipt b USING(decision_id)
  WHERE d.tenant=$1 ORDER BY b.changed_at DESC,d.decision_id LIMIT 100) r`, p.Tenant).Scan(&data)
+	case path == "audit/incidents" && p.Reviewer:
+		err = s.db.QueryRow(ctx, incidentsSQL, p.Tenant).Scan(&data)
 	case path == "audit/trends" && p.Reviewer:
 		err = s.db.QueryRow(ctx, trendSQL, p.Tenant).Scan(&data)
 	case path == "audit/events" && p.Reviewer:

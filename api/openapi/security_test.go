@@ -23,7 +23,10 @@ func TestSecurityContract(t *testing.T) {
 	if trace := doc.Paths.Find("/audit/traces/{decision_id}"); trace == nil || trace.Get == nil || trace.Get.Security != nil || len(trace.Get.Parameters) != 1 {
 		t.Fatal("missing reviewer trace")
 	}
-	for _, path := range []string{"/detect/input", "/detect/output", "/mcp/authorize", "/execution-grants/redeem", "/rag/check"} {
+	if item := doc.Paths.Find("/audit/incidents"); item == nil || item.Get == nil || item.Get.Security != nil {
+		t.Fatal("missing reviewer incidents")
+	}
+	for _, path := range []string{"/audit/incidents/link", "/detect/input", "/detect/output", "/mcp/authorize", "/execution-grants/redeem", "/rag/check"} {
 		item := doc.Paths.Find(path)
 		if item == nil || item.Post == nil || item.Post.Security != nil || item.Post.RequestBody == nil {
 			t.Fatalf("invalid contract for %s", path)
