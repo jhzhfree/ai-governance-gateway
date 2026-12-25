@@ -119,7 +119,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #60adeb;outline-offse
 #incDetail{overflow-wrap:anywhere}
 #incDetail dt{font-size:12px;color:#596e83}
 #incDetail dd{margin:0 0 10px}
-#incForm{display:flex;flex-wrap:wrap;gap:8px}
+#incForm:not([hidden]){display:flex;flex-wrap:wrap;gap:8px}
 #incForm input{flex:1}
 #incError{color:#ad2638;margin-top:8px}
 @media(max-width:960px){#incStats{grid-template-columns:1fr 1fr;gap:8px}#incList .incident{grid-template-columns:90px 1fr 1fr}#incList .row{grid-column:2/4}#incStats :is(button,div.actor-count){background:white;padding:12px;gap:9px}}
@@ -371,6 +371,7 @@ async function review(id){
  $('review').showModal()
 }
 const incidentKinds={ACCESS:'访问控制',CONTENT:'数据与内容',POLICY:'策略拦截',RECEIPT:'异常回执'}
+const iamLabels={CHECK:'隔离已核验 · 等待撤权结果',OK:'凭证已撤销 · Keycloak 同步成功',FAILED:'本地已撤权 · Keycloak 同步失败'}
 const deliveryLabels={SENT:'已送达',SENDING:'投递中',RETRY:'待重试',FAILED:'投递失败',UNKNOWN:'结果未知'}
 for(const [key,label] of Object.entries(deliveryLabels))textNode($('deliveryOptions'),'option',label).value=key
 function deliverySummary(){
@@ -421,7 +422,7 @@ function renderHolds(){
   ref.readOnly=true;ref.setAttribute('aria-label','IAM 隔离引用')
   ref.value=[h.agent,h.id,h.ticket].join('/')
   ref.onclick=()=>ref.select()
-  textNode(info,'small','复制上方引用，可在 IAM 智能体页核对并撤销凭证。')
+  textNode(info,'small','复制引用到 IAM 智能体页。撤权前在线核验，结果见原事件详情。')
   if(h.actor===subject)textNode(line,'small','提前解除需其他复核员确认')
   else{
    const button=textNode(line,'button','复核并解除')
@@ -430,10 +431,10 @@ function renderHolds(){
  }
 }
 function incidentDetails(e){
- $('isolate').hidden=!e.ticket||!e.agent||subject===e.actor||(incidentData.holds||[]).some(h=>h.agent===e.agent)
+ $('isolate').hidden=!!e.iam_status||!e.ticket||!e.agent||subject===e.actor||(incidentData.holds||[]).some(h=>h.agent===e.agent)
  $('holdAgent').onclick=()=>respondToIncident(e,'hold',$('holdAgent'))
  const box=$('incDetail');box.replaceChildren()
- for(const [k,v] of [['事件编号',e.id],['时间',localTime(e.created)],['主体 / 智能体',e.actor+' / '+(e.agent||'—')],['应用',e.application_id],['审计阶段',e.stage],['原因',e.reason],['5 分钟同类事件',e.hits],['关联工单',e.ticket],['Webhook 投递',deliveryLabels[e.delivery]],['投递次数',e.attempt],['投递状态更新时间',e.attempted_at?localTime(e.attempted_at):null]]){
+ for(const [k,v] of [['事件编号',e.id],['时间',localTime(e.created)],['主体 / 智能体',e.actor+' / '+(e.agent||'—')],['应用',e.application_id],['审计阶段',e.stage],['原因',e.reason],['5 分钟同类事件',e.hits],['关联工单',e.ticket],['IAM 撤权',iamLabels[e.iam_status]],['IAM 状态时间',e.iam_updated?localTime(e.iam_updated):null],['Webhook 投递',deliveryLabels[e.delivery]],['投递次数',e.attempt],['投递状态更新时间',e.attempted_at?localTime(e.attempted_at):null]]){
   if(v!=null){textNode(box,'dt',k);textNode(box,'dd',v)}
  }
  $('incTicket').value=''
@@ -505,6 +506,7 @@ function renderIncidents(){
   textNode(agent,'small',e.scope||e.stage)
   const hits=textNode(line,'div',e.hits+' 次 / 5 分钟')
   textNode(hits,'small',e.ticket||(e.hits>=incidentData.rule.threshold?'短时重复':'未关联'))
+  if(e.iam_status)textNode(hits,'small',iamLabels[e.iam_status]).className='delivery '+(e.iam_status==='OK'?'SENT':e.iam_status==='CHECK'?'RETRY':'FAILED')
   if(e.delivery)textNode(hits,'small',deliveryLabels[e.delivery]+' · '+e.attempt+' 次').className='delivery '+e.delivery
   const actions=textNode(line,'div','');actions.className='row'
   const open=textNode(actions,'button','详情');open.onclick=()=>incidentDetails(e)

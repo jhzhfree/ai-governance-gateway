@@ -5,7 +5,7 @@ umask 077
 mkdir -m 700 "${1:?provide a new private directory outside the checkout}"
 cd "$1"
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 -subj /CN=DevCA -keyout ca.key -out ca.crt
-for n in server analyst reviewer publisher; do
+for n in server analyst reviewer publisher iam; do
   openssl req -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -subj "/CN=$n" -keyout "$n.key" -out "$n.csr"
   if [[ "$n" == server ]]; then
     echo 'subjectAltName=IP:127.0.0.1'

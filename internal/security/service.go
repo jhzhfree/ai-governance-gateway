@@ -34,7 +34,7 @@ func New(db *pgxpool.Pool, config []byte) (*Service, error) {
 		return nil, errors.New("invalid security policy")
 	}
 	for uri, p := range ids {
-		if !strings.HasPrefix(uri, "spiffe://") || p.Tenant == "" || p.Subject == "" || p.Application == "" || (!p.Reviewer && p.Agent == "") {
+		if !strings.HasPrefix(uri, "spiffe://") || p.Tenant == "" || p.Subject == "" || p.Application == "" || (!p.IAMReporter && !p.Reviewer && p.Agent == "") || (p.IAMReporter && (p.Reviewer || p.RouteAdmin || p.Agent != "" || len(p.Tools) > 0)) {
 			return nil, errors.New("invalid principal")
 		}
 		for _, t := range p.Tools {
@@ -73,6 +73,10 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(403)
 		return
 	}
+	if p.IAMReporter && (r.Method != "POST" || r.URL.Path != base+"iam/revocation") {
+		w.WriteHeader(403)
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
 	defer cancel()
 	if r.Method == "GET" && r.URL.Path == "/" {
@@ -100,6 +104,10 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Custom header prevents cross-origin form submissions with browser mTLS.
 	if r.Header.Get("Content-Type") != "application/json" || r.Header.Get("X-Security-Request") != "1" {
 		w.WriteHeader(415)
+		return
+	}
+	if path == "iam/revocation" {
+		s.iamReceipt(ctx, w, r, p)
 		return
 	}
 	if path == "audit/incidents/rule" {

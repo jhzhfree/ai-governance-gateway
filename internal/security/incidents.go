@@ -68,7 +68,11 @@ WITH rule AS (` + riskRule + `), samples AS (
  ORDER BY stage,(result->>'attempt')::int DESC,(result->>'status'='SENDING'),created DESC
 )`
 
-const incidentsSQL = scoredIncidents + `, recent AS (
+const incidentsSQL = scoredIncidents + `, iam AS (
+ SELECT DISTINCT ON (result->>'source') result->>'source' AS incident, result->>'status' AS iam_status,created AS iam_updated
+ FROM sec_event WHERE tenant=$1 AND created>=now()-interval '24 hours' AND result->>'decision'='IAM_RECEIPT'
+ ORDER BY result->>'source',(result->>'status'='CHECK'),created DESC
+), recent AS (
  SELECT * FROM scored ORDER BY created DESC,id LIMIT 200
 ), tickets AS (
  SELECT stage,result->>'ticket' AS ticket FROM sec_event WHERE tenant=$1
@@ -83,7 +87,7 @@ SELECT json_build_object('as_of',now(),'rule',(SELECT row_to_json(rule) FROM rul
  ),'total',count(*),'critical',count(*) FILTER(WHERE severity='CRITICAL'),
  'bursts',count(*) FILTER(WHERE hits>=(SELECT threshold FROM rule)),'actors',count(DISTINCT actor),
  'items',coalesce((SELECT json_agg(r ORDER BY r.created DESC,r.id) FROM (
- SELECT recent.*,tickets.ticket,delivery,attempt,attempted_at FROM recent
+ SELECT recent.*,tickets.ticket,delivery,attempt,attempted_at,iam_status,iam_updated FROM recent LEFT JOIN iam ON incident=recent.id
  LEFT JOIN deliveries ON source=recent.id LEFT JOIN tickets ON tickets.stage='incident/'||recent.id
  ) r),'[]')) FROM scored`
 

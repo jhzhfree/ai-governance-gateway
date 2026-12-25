@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Agent Security",
-    "version": "0.14.0"
+    "version": "0.15.0"
   },
   "servers": [
     {
@@ -1323,6 +1323,20 @@
                               "null"
                             ],
                             "format": "date-time"
+                          },
+                          "iam_status": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "CHECK, OK or FAILED. OK and FAILED indicate local revocation and Keycloak sync result."
+                          },
+                          "iam_updated": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "date-time"
                           }
                         },
                         "required": [
@@ -1658,6 +1672,75 @@
           },
           "503": {
             "description": "Audit unavailable"
+          }
+        }
+      }
+    },
+    "/iam/revocation": {
+      "post": {
+        "summary": "Dedicated tenant IAM reporter certificate only. Check active hold or report committed local revocation and Keycloak synchronization status.",
+        "parameters": [
+          {
+            "name": "X-Security-Request",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reference": {
+                    "type": "string",
+                    "description": "agent/hold/ticket"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "CHECK",
+                      "OK",
+                      "FAILED"
+                    ]
+                  }
+                },
+                "required": [
+                  "reference",
+                  "status"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "description": "Invalid reference"
+          },
+          "403": {
+            "description": "Reporter identity or prior check required"
+          },
+          "404": {
+            "description": "Reference unavailable"
+          },
+          "409": {
+            "description": "Inactive hold or conflicting result"
+          },
+          "415": {
+            "description": "Invalid content type or security header"
+          },
+          "503": {
+            "description": "Audit unavailable"
+          },
+          "204": {
+            "description": "Verified or recorded"
           }
         }
       }

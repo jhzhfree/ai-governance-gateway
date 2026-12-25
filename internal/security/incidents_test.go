@@ -129,6 +129,21 @@ func TestIncidentIsolationAndLink(t *testing.T) {
 		t.Fatal(holds)
 	}
 	id := holds.Holds[0].ID
+	reporter := Principal{Tenant: "ops", Subject: "iam", IAMReporter: true}
+	report := func(p Principal, ticket, status string) int {
+		data, _ := json.Marshal(map[string]string{"reference": "agent/" + id + "/" + ticket, "status": status})
+		w := httptest.NewRecorder()
+		s.iamReceipt(ctx, w, httptest.NewRequest("POST", "/", bytes.NewReader(data)), p)
+		return w.Code
+	}
+	foreign := reporter
+	foreign.Tenant = "other"
+	if report(viewer, "SEC-43", "CHECK") != 403 || report(foreign, "SEC-43", "CHECK") != 404 || report(reporter, "SEC-43", "OK") != 403 || report(reporter, "wrong", "CHECK") != 404 || report(reporter, "SEC-43", "CHECK") != 204 {
+		t.Fatal("reference check")
+	}
+	if !strings.Contains(list(viewer, 200), "CHECK") {
+		t.Fatal("missing verification")
+	}
 	check := func(p Principal, want bool) {
 		tx, e := db.Begin(ctx)
 		if e != nil {
@@ -152,6 +167,9 @@ func TestIncidentIsolationAndLink(t *testing.T) {
 		t.Fatal("release or replay")
 	}
 	check(worker, false)
+	if report(reporter, "SEC-43", "CHECK") != 409 || report(reporter, "SEC-43", "FAILED") != 204 || report(reporter, "SEC-43", "FAILED") != 204 || report(reporter, "SEC-43", "OK") != 409 || !strings.Contains(list(viewer, 200), "FAILED") {
+		t.Fatal("late receipt")
+	}
 	if link(viewer, "out-result", "SEC-44") != 200 || act(viewer, "out-result", "hold") != 200 || act(second, id, "release") != 404 {
 		t.Fatal("stale release")
 	}

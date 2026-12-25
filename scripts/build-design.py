@@ -51,12 +51,13 @@ md+='\n\n'+Path('ai-governance-gateway/docs/incident-center.md').read_text()
 md+='\n\n'+Path('ai-governance-gateway/docs/incident-response.md').read_text()
 md+='\n\n'+Path('ai-governance-gateway/docs/risk-policy.md').read_text()
 md+='\n\n'+Path('ai-governance-gateway/docs/alert-delivery.md').read_text()
+md+='\n\n'+Path('ai-governance-gateway/docs/iam-receipt.md').read_text()
 for i,t in {
-1:'详细软件设计方案（V4.6）｜严重事件通知与投递复查版',
-3:'版本基线　原始设计 V1.0　｜　前版实现 V4.5　｜　本次评审 V4.6',
+1:'详细软件设计方案（V4.7）｜隔离核验与撤权回传版',
+3:'版本基线　原始设计 V1.0　｜　前版实现 V4.6　｜　本次评审 V4.7',
 4:'文档状态：开发验证版，供架构、安全与业务负责人联合评审',
-8:'阅读说明　前 22 章保留总体建设目标，按现有工程校正技术栈和接口。第 23 至 98 章说明本版业务流程、异常处置和验收证据。规划中的能力、部署拓扑和性能指标仍需独立验收。',
-7:'评审摘要　员工、管理员和 Agent 使用独立身份域。第 77 至 98 章说明如何核对在线路由、外部资产和登记证据，追踪定时任务和 MCP 服务的配置变化，追溯审批、派发与业务回执，并复查异常事件、登记整改工单、隔离智能体、独立复核解除、调整风险阈值、核对 IAM 撤权审计和复查严重事件通知。生产放行还需要证明业务端禁止绕行、撤权及时、上游操作可追溯。',
+8:'阅读说明　前 22 章保留总体建设目标，按现有工程校正技术栈和接口。第 23 至 100 章说明本版业务流程、异常处置和验收证据。规划中的能力、部署拓扑和性能指标仍需独立验收。',
+7:'评审摘要　员工、管理员和 Agent 使用独立身份域。第 77 至 100 章说明如何核对在线路由、外部资产和登记证据，追踪定时任务和 MCP 服务的配置变化，追溯审批、派发与业务回执，并复查异常事件、登记整改工单、隔离智能体、独立复核解除、调整风险阈值、核对 IAM 撤权审计、复查严重事件通知和在线核对隔离与撤权结果。生产放行还需要证明业务端禁止绕行、撤权及时、上游操作可追溯。',
 41:'入口分为统一代理、独立检测 API 和启用护栏的模型网关。代理能阻止发往注册上游的调用。独立 API 只返回决定，应用必须执行决定。原图为目标拓扑，第 39 章列出当前实际覆盖。',
 52:'本版支持文本检测。统一代理接收一条文本，模型、Agent 与 AKB 文本路由可附加动态规则。图像、音频、附件、跨轮上下文和批量检测属于规划。',
 53:'启用模型护栏时检查聚合后的内容和推理文本。统一代理以非流式方式请求模型。动态路由词表仅在统一代理执行，不能据此推断模型直连入口已受相同策略约束。工具参数通过完整校验后才可派发。',
@@ -98,7 +99,7 @@ for i,t in {
 153:'当前代理调用 Agent IAM 的 POST /api/v1/verify，校验资源 URI、方法、凭证、证明、应用和工具作用域。调用者在 TypeScript SDK 中使用面向代理的凭证，EAC 设备私钥由网关独立保管。授权失效时停止调用。已关联人员或已分组的绑定返回 assignment_version，组策略及分配版本共同约束审批兑换。',
 161:'当前已交付文本代理、工具权限、独立审批、EAC 回执恢复、AKB 片段授权、路由管控与固定多跳委派。下一阶段以真实 OA 试点为先，完成业务权限映射、超时核账与轮换演练，再推进动态用户委派和 Octop 多步补偿。以下阶段表保留原目标用于排期。',
 164:'本版验证路由停用和恢复后旧审批失效、在途结果拦截及跨段输出检测。业务验证主线为受管 Agent 经 Go 代理提交工单，独立审批后由 EAC 执行，连接中断后查单核实。内容检测、模型调用和知识检索需按各自的验收用例评估。',
-184:'试点前由业务方确认账号可访问的数据范围、审批人与代理人、对账时限和补偿权限。平台团队确认外部 URL、证书轮换、审计留存和撤权响应目标。第 23 至 98 章给出验收方法。'
+184:'试点前由业务方确认账号可访问的数据范围、审批人与代理人、对账时限和补偿权限。平台团队确认外部 URL、证书轮换、审计留存和撤权响应目标。第 23 至 100 章给出验收方法。'
 }.items():p[i].text=t
 for i,v in enumerate(['实现或规划','Go · cmd/guardrails','Go · internal/security','规划独立检测进程','Go 对接可选 OPA','规则评分，行为基线待建设','Go 受控代理与 EAC 适配','Go + PostgreSQL','PostgreSQL，告警联动待完善','现有控制台，功能逐步接入']):d.tables[10].cell(i,2).text=v
 import json
@@ -106,7 +107,7 @@ spec=json.loads(Path('ai-governance-gateway/api/openapi/security.json').read_tex
 t=d.tables[12]
 for row in list(t.rows)[1:]:t._tbl.remove(row._tr)
 t.cell(0,0).text='已实现方法与路径'
-labels={'/detect/input':'输入检查','/detect/output':'输出检查','/rag/check':'检索内容检查','/mcp/check-result':'工具结果检查','/mcp/authorize':'工具决策','/agent/authorize-action':'操作决策','/approvals':'申请审批','/execution-grants/redeem':'兑换授权','/approvals/{id}/approve':'批准','/approvals/{id}/reject':'拒绝','/approvals/{id}/cancel':'撤销','/approvals/{id}':'查询审批','/policies':'读取当前映射及版本','/audit/events':'最近一百条事件','/proxy':'代理调用或查单','/proxy/routes':'当前主体的可用路由','/audit/receipts':'近期回执','/proxy/controls':'查询、停用或恢复路由','/proxy/limits':'提交、复核、撤销或回滚策略','/audit/incidents':'近 24 小时租户安全事件','/audit/incidents/rule':'设置租户短时重复阈值','/audit/incidents/response':'隔离智能体或独立复核解除','/audit/incidents/link':'登记整改工单编号','/audit/traces/{decision_id}':'复核员代理运行轨迹与业务回执','/audit/trends':'七日事件趋势','/proxy/limits/preview':'模拟长度与查询发布历史'}
+labels={'/detect/input':'输入检查','/detect/output':'输出检查','/rag/check':'检索内容检查','/mcp/check-result':'工具结果检查','/mcp/authorize':'工具决策','/agent/authorize-action':'操作决策','/approvals':'申请审批','/execution-grants/redeem':'兑换授权','/approvals/{id}/approve':'批准','/approvals/{id}/reject':'拒绝','/approvals/{id}/cancel':'撤销','/approvals/{id}':'查询审批','/policies':'读取当前映射及版本','/audit/events':'最近一百条事件','/proxy':'代理调用或查单','/proxy/routes':'当前主体的可用路由','/audit/receipts':'近期回执','/proxy/controls':'查询、停用或恢复路由','/proxy/limits':'提交、复核、撤销或回滚策略','/audit/incidents':'近 24 小时租户安全事件','/audit/incidents/rule':'设置租户短时重复阈值','/audit/incidents/response':'隔离智能体或独立复核解除','/iam/revocation':'IAM 专用证书核验隔离与回传撤权结果','/audit/incidents/link':'登记整改工单编号','/audit/traces/{decision_id}':'复核员代理运行轨迹与业务回执','/audit/trends':'七日事件趋势','/proxy/limits/preview':'模拟长度与查询发布历史'}
 for path,ops in spec['paths'].items():
  a,b=t.add_row().cells
  a.text='/'.join(k.upper() for k in ops if k in ['get','post'])+' '+path
@@ -128,7 +129,7 @@ for i,fields in [(20,['EAC','执行授权、审批及工单回执','受控设备
 for s in d.sections:
  for para in s.footer.paragraphs:
   for r in para.runs:
-   if 'V1.0' in r.text:r.text=r.text.replace('V1.0','V4.6')
+   if 'V1.0' in r.text:r.text=r.text.replace('V1.0','V4.7')
 for title in re.findall(r'^## \d+\. (.+)$',md,re.M):
  node=deepcopy(p[31]._p);node.find('.//'+qn('w:t')).text=title;p[32]._p.addprevious(node)
 def elem(tag,**attrs):
@@ -152,7 +153,7 @@ for block in md.strip().split('\n\n'):
  if block.startswith('## '):
   h=d.add_paragraph(block[3:],p[32].style);h.paragraph_format.page_break_before=True
  elif block.startswith('### '):d.add_paragraph(block[4:],p[45].style)
- elif shot:=re.fullmatch(r'!\[(.+?)\]\(((?:operations-(desktop|mobile|graph|history)|runtime-trace|incident-center|incident-response|risk-policy|alert-delivery)\.png)\)',block):
+ elif shot:=re.fullmatch(r'!\[(.+?)\]\(((?:operations-(desktop|mobile|graph|history)|runtime-trace|incident-center|incident-response|risk-policy|alert-delivery|iam-receipt)\.png)\)',block):
   par=d.add_paragraph()
   par.alignment=1
   par.paragraph_format.keep_with_next=True
@@ -168,7 +169,7 @@ for block in md.strip().split('\n\n'):
  else:d.add_paragraph(block,p[107].style)
 # Derive navigation from the final headings rather than the original abbreviated TOC.
 heads=[par for par in d.paragraphs if re.match(r'^\d+\. ',par.text)]
-assert [int(h.text.split('.')[0]) for h in heads]==list(range(1,99))
+assert [int(h.text.split('.')[0]) for h in heads]==list(range(1,101))
 for index,(entry,heading) in enumerate(zip(d.paragraphs[10:10+len(heads)],heads),1):
  anchor='DesignChapter'+str(index)
  mark=str(8000+index)
@@ -180,12 +181,12 @@ for index,(entry,heading) in enumerate(zip(d.paragraphs[10:10+len(heads)],heads)
  run.font.color.rgb=RGBColor.from_string('155B77')
  link.append(run._r)
  entry._p.append(link)
-d.core_properties.title='企业级 AI 安全护栏与 Agent 行为治理平台｜V4.6 严重事件通知与投递复查版'
+d.core_properties.title='企业级 AI 安全护栏与 Agent 行为治理平台｜V4.7 隔离核验与撤权回传版'
 out=args.output
 d.save(out)
 check=docx.Document(out)
 print(len(check.paragraphs),len(check.tables),len(check.inline_shapes))
-assert len(check.inline_shapes)==15 and len(check.tables)==100 and zipfile.ZipFile(out).testzip() is None
+assert len(check.inline_shapes)==16 and len(check.tables)==102 and zipfile.ZipFile(out).testzip() is None
 
 for entry,heading in zip(check.paragraphs[10:10+len(heads)],heads):
  assert ''.join(entry._p.xpath('.//w:hyperlink/w:r/w:t/text()'))==heading.text.split('. ',1)[1]
