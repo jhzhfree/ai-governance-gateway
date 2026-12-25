@@ -1,5 +1,7 @@
 # ai-governance-gateway
 
+[V5.3 实例同步采集](scripts/fleet_status.py) 为 IAM 路由发布中心提供脱敏快照，详见[部署说明](docs/fleet.md)。
+
 [V5.2 多实例路由发布](docs/rollout.md) 支持 IAM 审批核对、逐台热加载、mTLS 摘要确认和异常恢复。
 
 [V5.0 业务接入清单](docs/execution.md) 支持 API、MCP、模型和单跳 Agent 代理。

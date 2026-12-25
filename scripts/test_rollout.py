@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from contextlib import ExitStack
 from rollout import Fleet, write
+from fleet_status import collect
 
 
 def main(root, stack):
@@ -85,6 +86,10 @@ def main(root, stack):
     assert not fleet.journal.exists() and all(fleet.live(n)==previous for n in nodes)
     fleet.publish()
     assert all(fleet.live(n)==change["hash"] for n in nodes)
+    report = collect(fleet, root)
+    assert all(n["status"] == "READY" and n["actual"] == change["hash"] for n in report["nodes"])
+    assert not report["pending"] and "https://" not in json.dumps(report)
+    print("live fleet snapshot passed")
     print("two-node mTLS rollout and rollback passed")
 
 
