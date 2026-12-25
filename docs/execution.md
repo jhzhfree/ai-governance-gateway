@@ -24,7 +24,7 @@ Octop（AI-Tagent）是同一个 Agent 平台。它编排任务、选择工具�
 
 ### 50.1 配置生成
 
-在网关仓库复制 deploy/security/business-tools.example.json，替换证书 URI、租户、应用、Agent、业务账号、验证地址和工具信息。运行 go run ./cmd/register-tools < deploy/security/business-tools.example.json > bundle.json。工具在本地校验并输出以下配置，既不创建生产授权也不下载任何密钥。
+从 Agent IAM 业务接入向导下载 business-tools.json，或在网关仓库复制 deploy/security/business-tools.example.json，替换证书 URI、租户、应用、Agent、业务账号、验证地址和工具信息。运行 go run ./cmd/register-tools < deploy/security/business-tools.example.json > bundle.json。工具在本地校验并输出以下配置，既不创建生产授权也不下载任何密钥。
 
 |产物|部署位置|核对内容|
 |---|---|---|
@@ -32,7 +32,7 @@ Octop（AI-Tagent）是同一个 Agent 平台。它编排任务、选择工具�
 |iam_scopes|Agent IAM|将精确范围同时配置到应用接入策略、绑定、组及新凭证，要求 DPoP|
 |OPS_BUSINESS_ROUTES|Octop 受管插件进程|将对象序列化为 JSON 环境变量，分别设置 OPS_AGENT、OPS_USER、证书及身份文件。维护工单还需 OPS_TICKET_MODE|
 
-生成器支持固定 POST API 和普通 MCP。模型和 Agent 链沿用现有注册表。API 将字符串枚举参数作为 JSON 对象提交至固定端点，仅接收含单个 output 文本字段的成功响应。API 适配器须验证专用网关凭证，随后使用 X-Agent-Id、X-Execution-Mode 和代表用户模式下的 X-On-Behalf-Of 进行业务授权。不得信任外部调用者自行提交的同名头。MCP 使用 tools/call，不转发用户令牌。需要用户级权限的 MCP 需在适配层另行落实账户映射。
+生成器支持固定 POST API、普通 MCP、模型（llm，read）及单跳代理（agent，write，目标不能为自身）。后两者 arguments 使用 {}，不加入 OPS_BUSINESS_ROUTES。每条路由必须明确 execution_mode，导出后仍需登记与验证。API 将字符串枚举参数作为 JSON 对象提交至固定端点，仅接收含单个 output 文本字段的成功响应。API 适配器须验证专用网关凭证，随后使用 X-Agent-Id、X-Execution-Mode 和代表用户模式下的 X-On-Behalf-Of 进行业务授权。不得信任外部调用者自行提交的同名头。MCP 使用 tools/call，不转发用户令牌。需要用户级权限的 MCP 需在适配层另行落实账户映射。
 
 ### 50.2 工作流示例
 
