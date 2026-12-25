@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Agent Security",
-    "version": "0.15.0"
+    "version": "0.16.0"
   },
   "servers": [
     {
@@ -1741,6 +1741,84 @@
           },
           "204": {
             "description": "Verified or recorded"
+          }
+        }
+      }
+    },
+    "/iam/overview": {
+      "get": {
+        "summary": "Tenant aggregates only for IAM overview mTLS identities. Rolling 24h events and current active holds.",
+        "responses": {
+          "200": {
+            "description": "Aggregate counts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "total": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "critical": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "holds": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "llm": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "mcp": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "agent": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "api": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "sent": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "retry": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "failed": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "total",
+                    "critical",
+                    "holds",
+                    "llm",
+                    "mcp",
+                    "agent",
+                    "api",
+                    "sent",
+                    "retry",
+                    "failed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "503": {
+            "description": "Audit store unavailable"
           }
         }
       }

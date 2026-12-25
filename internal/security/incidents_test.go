@@ -155,6 +155,27 @@ func TestIncidentIsolationAndLink(t *testing.T) {
 		}
 	}
 	check(worker, true)
+	overview := func(p Principal, code int) map[string]int {
+		w := httptest.NewRecorder()
+		s.get(ctx, w, p, "iam/overview")
+		if w.Code != code {
+			t.Fatal(w.Code)
+		}
+		var counts map[string]int
+		if code == 200 && (json.Unmarshal(w.Body.Bytes(), &counts) != nil || len(counts) != 10) {
+			t.Fatal(w.Body.String())
+		}
+		return counts
+	}
+	overview(reporter, 404)
+	overview(viewer, 404)
+	counts := overview(Principal{Tenant: "ops", IAMOverview: true}, 200)
+	if counts["total"] != 7 || counts["critical"] != 4 || counts["api"] != 6 || counts["mcp"] != 1 || counts["holds"] != 1 {
+		t.Fatal(counts)
+	}
+	if overview(Principal{Tenant: "another", IAMOverview: true}, 200)["total"] != 1 {
+		t.Fatal("tenant isolation")
+	}
 	out, ok := s.commitResult(ctx, worker, Route{Kind: "api", Alias: "orders"}, "proxy:api:orders/result", DecisionResult{ID: "late-result", Decision: "ALLOW"}, 0)
 	if !ok || out.Decision != "BLOCK" || out.Reason != "AGENT_ISOLATED" {
 		t.Fatal(out, ok)

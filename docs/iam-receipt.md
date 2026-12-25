@@ -14,6 +14,8 @@
 
 ### 99.2 部署与兼容性
 
+V4.9 新增可选的 iam_overview 权限。默认关闭。仅当明确需要时才在 SEC_POLICY 的 IAM 专用身份上设置为 true，允许 GET /api/v1/security/iam/overview 读取当前租户风险汇总。仅读场景不授予 iam_reporter，两个权限相互独立，详见第 104 章。
+
 为 IAM 单独签发包含唯一 SPIFFE URI 的客户端证书。把以下条目合入网关 SEC_POLICY 身份映射，替换示例 URI、租户、应用和主体。不要给此身份配置复核、路由管理、Agent 或工具权限。证书轮换时保持主体和租户稳定。
 
 ```json

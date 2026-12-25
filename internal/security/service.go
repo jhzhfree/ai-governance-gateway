@@ -34,7 +34,7 @@ func New(db *pgxpool.Pool, config []byte) (*Service, error) {
 		return nil, errors.New("invalid security policy")
 	}
 	for uri, p := range ids {
-		if !strings.HasPrefix(uri, "spiffe://") || p.Tenant == "" || p.Subject == "" || p.Application == "" || (!p.IAMReporter && !p.Reviewer && p.Agent == "") || (p.IAMReporter && (p.Reviewer || p.RouteAdmin || p.Agent != "" || len(p.Tools) > 0)) {
+		if !strings.HasPrefix(uri, "spiffe://") || p.Tenant == "" || p.Subject == "" || p.Application == "" || (!p.IAMReporter && !p.IAMOverview && !p.Reviewer && p.Agent == "") || ((p.IAMReporter || p.IAMOverview) && (p.Reviewer || p.RouteAdmin || p.Agent != "" || len(p.Tools) > 0)) {
 			return nil, errors.New("invalid principal")
 		}
 		for _, t := range p.Tools {
@@ -73,7 +73,9 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(403)
 		return
 	}
-	if p.IAMReporter && (r.Method != "POST" || r.URL.Path != base+"iam/revocation") {
+	if (p.IAMReporter || p.IAMOverview) &&
+		!(p.IAMReporter && r.Method == "POST" && r.URL.Path == base+"iam/revocation") &&
+		!(p.IAMOverview && r.Method == "GET" && r.URL.Path == base+"iam/overview" && r.URL.RawQuery == "") {
 		w.WriteHeader(403)
 		return
 	}
@@ -380,6 +382,8 @@ func (s *Service) get(ctx context.Context, w http.ResponseWriter, p Principal, p
  SELECT d.subject,d.execution AS execution_id,d.decision_id,b.business_status,b.upstream_id AS invocation_id,b.changed_at
  FROM sec_dispatch d JOIN sec_business_receipt b USING(decision_id)
  WHERE d.tenant=$1 ORDER BY b.changed_at DESC,d.decision_id LIMIT 100) r`, p.Tenant).Scan(&data)
+	case path == "iam/overview" && p.IAMOverview:
+		err = s.db.QueryRow(ctx, overviewSQL, p.Tenant).Scan(&data)
 	case path == "audit/incidents" && p.Reviewer:
 		err = s.db.QueryRow(ctx, incidentsSQL, p.Tenant).Scan(&data)
 	case path == "audit/trends" && p.Reviewer:

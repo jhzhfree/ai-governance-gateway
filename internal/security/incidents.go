@@ -140,3 +140,18 @@ func (s *Service) linkIncident(ctx context.Context, w http.ResponseWriter, r *ht
 	}
 	respond(w, input)
 }
+
+// Only aggregate tenant counters cross the IAM boundary. Classify by the
+// server-derived route, not by a client-supplied tool name.
+const overviewSQL = scoredIncidents + `
+SELECT json_build_object(
+ 'total',count(*),'critical',count(*) FILTER(WHERE severity='CRITICAL'),
+ 'holds',(SELECT count(*) FROM (` + activeHolds + `) a),
+ 'llm',count(*) FILTER(WHERE starts_with(scope,'proxy:llm:')),
+ 'mcp',count(*) FILTER(WHERE starts_with(scope,'proxy:mcp:')),
+ 'agent',count(*) FILTER(WHERE starts_with(scope,'proxy:agent:')),
+ 'api',count(*) FILTER(WHERE starts_with(scope,'proxy:api:')),
+ 'sent',count(*) FILTER(WHERE delivery='SENT'),
+ 'retry',count(*) FILTER(WHERE delivery IN ('RETRY','SENDING')),
+ 'failed',count(*) FILTER(WHERE delivery IN ('FAILED','UNKNOWN'))
+) FROM scored LEFT JOIN deliveries ON source=id`

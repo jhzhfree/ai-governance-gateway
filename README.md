@@ -1,5 +1,7 @@
 # ai-governance-gateway
 
+[V4.9 租户风险汇总授权](docs/iam-receipt.md) 支持 IAM 运营首页只读查询，默认关闭。
+
 V4.8 起，IAM 跨应用撤权接口提交申请后需另一管理员批准。[升级说明](docs/iam-receipt.md)
 
 [隔离核验与 IAM 撤权回传](docs/iam-receipt.md) 支持在线核验、原事件对账与独立补传。

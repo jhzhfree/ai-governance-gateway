@@ -11,6 +11,7 @@ import (
 )
 
 type Principal struct {
+	IAMOverview bool   `json:"iam_overview,omitempty"`
 	IAMReporter bool   `json:"iam_reporter,omitempty"`
 	RouteAdmin  bool   `json:"route_admin,omitempty"`
 	Tenant      string `json:"tenant_id"`
