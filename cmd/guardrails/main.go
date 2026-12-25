@@ -5,6 +5,8 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
+	"fmt"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jhzhfree/ai-governance-gateway/internal/security"
 	"log"
@@ -66,6 +68,27 @@ func main() {
 			log.Fatal("proxy migration required")
 		}
 	}
+	if len(os.Args) == 2 && os.Args[1] == "fingerprint" {
+		var change security.RouteRelease
+		if json.NewDecoder(os.Stdin).Decode(&change) != nil {
+			log.Fatal("invalid release")
+		}
+		_, hash, err := service.Candidate(change)
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(hash)
+		return
+	}
+	var handler http.Handler = service
+	if dir := os.Getenv("SEC_RELEASE_DIR"); dir != "" {
+		w := &watcher{dir: dir, scope: os.Getenv("SEC_RELEASE_SCOPE"), agent: os.Getenv("SEC_RELEASE_AGENT"), base: service, ready: service.CheckProxySchema}
+		if w.scope == "" || w.agent == "" || os.Getenv("SEC_REGISTRY") == "" {
+			log.Fatal("release scope, agent and registry required")
+		}
+		handler = w
+		go w.run()
+	}
 	roots := x509.NewCertPool()
 	if !roots.AppendCertsFromPEM(read("SEC_CLIENT_CA")) {
 		log.Fatal("invalid client CA")
@@ -74,6 +97,6 @@ func main() {
 	if addr == "" {
 		addr = "127.0.0.1:8443"
 	}
-	srv := http.Server{Addr: addr, Handler: service, ReadTimeout: 10 * time.Second, WriteTimeout: 40 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 16384, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: roots}}
+	srv := http.Server{Addr: addr, Handler: handler, ReadTimeout: 10 * time.Second, WriteTimeout: 40 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 16384, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: roots}}
 	log.Fatal(srv.ListenAndServeTLS(os.Getenv("SEC_CERT"), os.Getenv("SEC_KEY")))
 }

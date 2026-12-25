@@ -1,5 +1,7 @@
 # ai-governance-gateway
 
+[V5.2 多实例路由发布](docs/rollout.md) 支持 IAM 审批核对、逐台热加载、mTLS 摘要确认和异常恢复。
+
 [V5.0 业务接入清单](docs/execution.md) 支持 API、MCP、模型和单跳 Agent 代理。
 
 [V4.9 租户风险汇总授权](docs/iam-receipt.md) 支持 IAM 运营首页只读查询，默认关闭。
