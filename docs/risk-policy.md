@@ -24,12 +24,12 @@
 
 ### 96.1 处置流程
 
-网关隔离清单提供只读引用，格式为 Agent UUID/隔离记录号/工单号。复核员将引用附在受控工单中。IAM 管理员在智能体页选择“凭隔离单撤销”，粘贴引用，核对租户、智能体、工单和当前处置依据后确认。一次撤销影响该 Agent 在全部应用中的凭证。若仅需限制单个应用，应先核查对应授权绑定。
+网关隔离清单提供只读引用，格式为 Agent UUID/隔离记录号/工单号。复核员将引用附在受控工单中。IAM 管理员在智能体页选择“凭隔离单申请”，粘贴引用，核对租户、智能体、工单和当前处置依据后确认。一次撤销影响该 Agent 在全部应用中的凭证。若仅需限制单个应用，应先核查对应授权绑定。
 
 |边界|实现|核验|
 |---|---|---|
 |身份和权限|IAM 管理员登录，沿用现有管理权限|引用不能代替管理令牌，Agent UUID 不匹配时返回 400|
-|本地撤权|POST /api/v1/admin/agents/{agent}/revoke-credentials 可提交 reference 字段|在同一事务写入 GATEWAY_REVOCATION_REFERENCE 和 CREDENTIALS_REVOKED，并撤销本地凭证|
+|本地撤权|POST /api/v1/admin/agents/{agent}/revoke-credentials 可提交 reference 字段|另一管理员批准后，在同一事务写入 GATEWAY_REVOCATION_REFERENCE 和 CREDENTIALS_REVOKED，并撤销本地凭证|
 |外部同步|本地事务提交后停用 Keycloak 客户端|检查 keycloak_sync 和 failed_clients，失败时核对客户端并跟进处理，本地撤权保持生效|
 
 ### 96.2 信任与恢复边界

@@ -1,5 +1,7 @@
 # ai-governance-gateway
 
+V4.8 起，IAM 跨应用撤权接口提交申请后需另一管理员批准。[升级说明](docs/iam-receipt.md)
+
 [隔离核验与 IAM 撤权回传](docs/iam-receipt.md) 支持在线核验、原事件对账与独立补传。
 
 [严重事件通知](docs/alert-delivery.md) 支持签名 Webhook、重试和投递状态查询。[定时任务示例](deploy/security/notify-cronjob.example.yaml) 默认暂停。
