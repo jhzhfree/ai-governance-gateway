@@ -1,5 +1,7 @@
 # ai-governance-gateway
 
+[V5.5 业务接口目录采集和导入](docs/connectors.md) 支持 OpenAPI 3 与 MCP 工具目录。
+
 [V5.3 实例同步采集](scripts/fleet_status.py) 为 IAM 路由发布中心提供脱敏快照，详见[部署说明](docs/fleet.md)。
 
 [V5.2 多实例路由发布](docs/rollout.md) 支持 IAM 审批核对、逐台热加载、mTLS 摘要确认和异常恢复。

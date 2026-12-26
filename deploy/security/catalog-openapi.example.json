@@ -1,0 +1,25 @@
+{
+  "openapi": "3.0.3",
+  "info": {"title": "Order service", "version": "1.0.0"},
+  "components": {"securitySchemes": {"upstream": {"type": "http", "scheme": "bearer"}}},
+  "security": [{"upstream": []}],
+  "paths": {
+    "/orders/summary": {
+      "post": {
+        "operationId": "order-summary",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {"state": {"type": "string", "enum": ["open", "new"]}},
+            "required": ["state"]
+          }}}
+        },
+        "responses": {"200": {"description": "Summary", "content": {"application/json": {"schema": {
+          "type": "object", "properties": {"output": {"type": "string"}}, "required": ["output"]
+        }}}}}
+      }
+    }
+  }
+}

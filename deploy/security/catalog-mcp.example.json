@@ -1,0 +1,13 @@
+{
+  "tools": [
+    {
+      "name": "orders.search",
+      "inputSchema": {
+        "type": "object",
+        "properties": {"state": {"type": "string", "enum": ["open", "new"]}},
+        "required": ["state"],
+        "additionalProperties": false
+      }
+    }
+  ]
+}
