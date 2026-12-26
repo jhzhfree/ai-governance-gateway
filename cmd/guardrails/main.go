@@ -68,6 +68,13 @@ func main() {
 			log.Fatal("proxy migration required")
 		}
 	}
+	if len(os.Args) == 3 && os.Args[1] == "check-connector" {
+		if err := service.CheckConnector(ctx, os.Args[2]); err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println("connector HEAD succeeded")
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "fingerprint" {
 		var change security.RouteRelease
 		if json.NewDecoder(os.Stdin).Decode(&change) != nil {

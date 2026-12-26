@@ -38,3 +38,23 @@ func TestTextRoutes(t *testing.T) {
 		}
 	}
 }
+
+func TestConnectorManifest(t *testing.T) {
+	data, err := os.ReadFile("../../deploy/security/business-tools.example.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, auth := range []string{"api_key", "oauth2", "bearer", "unknown"} {
+		raw := bytes.Replace(data, []byte(`"kind": "api"`), []byte(`"kind":"api","auth":"`+auth+`"`), 1)
+		b, err := generate(raw)
+		if auth == "unknown" {
+			if err == nil {
+				t.Fatal("accepted unknown auth")
+			}
+			continue
+		}
+		if err != nil || b.Registry.Routes[0].Auth != auth {
+			t.Fatal(auth, err)
+		}
+	}
+}

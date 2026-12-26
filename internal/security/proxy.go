@@ -17,6 +17,8 @@ import (
 
 // Routes are operator-owned. Caller data never supplies a URL, model or credential.
 type Route struct {
+	Auth         string `json:"auth,omitempty"`
+	connector    connector
 	actor, owner string
 	Mode         string `json:"execution_mode,omitempty"`
 	Mandatory    bool   `json:"mandatory,omitempty"`
@@ -125,7 +127,7 @@ func (s *Service) WithRegistry(data []byte, env func(string) string) error {
 		}
 		seen[r.Alias] = true
 		r.token = env(r.TokenEnv)
-		if r.token == "" || !r.prepareChain(env) {
+		if !r.configureConnector(env) || !r.prepareChain(env) {
 			return invalid
 		}
 	}
@@ -315,7 +317,9 @@ func (g *Registry) send(ctx context.Context, r Route, q Request, id string) (str
 	if e != nil {
 		return "", false
 	}
-	req.Header.Set("Authorization", "Bearer "+r.token)
+	if !g.authorizeConnector(req, r) {
+		return "", false
+	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
 	if r.Kind == "api" {

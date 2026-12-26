@@ -1,5 +1,7 @@
 # ai-governance-gateway
 
+[V5.6 连接器认证、密钥轮换与连接测试](docs/connectors.md) 支持 Bearer、X-API-Key 和 OAuth 客户端凭证。
+
 [V5.5 业务接口目录采集和导入](docs/connectors.md) 支持 OpenAPI 3 与 MCP 工具目录。
 
 [V5.3 实例同步采集](scripts/fleet_status.py) 为 IAM 路由发布中心提供脱敏快照，详见[部署说明](docs/fleet.md)。

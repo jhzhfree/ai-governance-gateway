@@ -29,7 +29,7 @@ func (s *Service) Candidate(change RouteRelease) (*Service, string, error) {
 		if r.scope() != change.Scope {
 			continue
 		}
-		if !r.Mandatory || r.TokenEnv != change.Route.TokenEnv || r.AKB != nil || r.EAC != nil || change.Route.AKB != nil || change.Route.EAC != nil || len(r.Then)+len(change.Route.Then) > 0 {
+		if !r.Mandatory || r.Auth != change.Route.Auth || r.TokenEnv != change.Route.TokenEnv || r.AKB != nil || r.EAC != nil || change.Route.AKB != nil || change.Route.EAC != nil || len(r.Then)+len(change.Route.Then) > 0 {
 			return nil, "", invalid
 		}
 		reg.Routes[i] = change.Route

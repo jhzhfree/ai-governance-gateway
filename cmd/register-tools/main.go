@@ -15,6 +15,7 @@ import (
 )
 
 type operation struct {
+	Auth      string              `json:"auth,omitempty"`
 	Kind      string              `json:"kind"`
 	Alias     string              `json:"alias"`
 	Mode      string              `json:"execution_mode"`
@@ -72,7 +73,7 @@ func generate(data []byte) (bundle, error) {
 			}
 		}
 		scope := "proxy:" + o.Kind + ":" + o.Alias
-		b.Registry.Routes = append(b.Registry.Routes, security.Route{Kind: o.Kind, Mode: o.Mode, Mandatory: true, Alias: o.Alias,
+		b.Registry.Routes = append(b.Registry.Routes, security.Route{Auth: o.Auth, Kind: o.Kind, Mode: o.Mode, Mandatory: true, Alias: o.Alias,
 			Endpoint: o.Endpoint, Target: o.Target, Version: o.Version, Resource: o.Resource, Action: o.Action,
 			TokenEnv: "SEC_UPSTREAM_" + o.Alias})
 		p.Tools = append(p.Tools, security.Tool{ID: scope, Version: o.Version, Resource: o.Resource, Action: o.Action,
@@ -103,7 +104,15 @@ func generate(data []byte) (bundle, error) {
 	registry, _ := json.Marshal(b.Registry)
 	s, err := security.New(nil, policy)
 	// Validate the generated files with the production parser. No network or secret access.
-	if err != nil || s.WithRegistry(registry, func(string) string { return "validation-only" }) != nil {
+	if err != nil || s.WithRegistry(registry, func(key string) string {
+		if strings.HasSuffix(key, "_FILE") {
+			return ""
+		}
+		if strings.HasSuffix(key, "_TOKEN_URL") {
+			return "https://validation.invalid/token"
+		}
+		return "validation-only"
+	}) != nil {
 		return bundle{}, invalid
 	}
 	return b, nil
