@@ -1,5 +1,7 @@
 # ai-governance-gateway
 
+[V5.16 双仓发版与回退手册](docs/release.md) · Linux amd64 候选包、数据库检查与发布验证。
+
 [V5.6 连接器认证、密钥轮换与连接测试](docs/connectors.md) 支持 Bearer、X-API-Key 和 OAuth 客户端凭证。
 
 [V5.5 业务接口目录采集和导入](docs/connectors.md) 支持 OpenAPI 3 与 MCP 工具目录。

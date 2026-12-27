@@ -1,0 +1,87 @@
+name: Build reviewed release candidate
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release version such as v5.16.0-rc.1
+        required: true
+        type: string
+      iam_sha:
+        description: Reviewed full jhzhfree/agent-iam commit SHA
+        required: true
+        type: string
+      issuer_origin:
+        description: Public HTTPS Keycloak origin without trailing slash
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      IAM_SHA: ${{ inputs.iam_sha }}
+      VERSION: ${{ inputs.version }}
+      VITE_KEYCLOAK_URL: ${{ inputs.issuer_origin }}
+      IAM_TEST_JDBC: jdbc:postgresql://127.0.0.1:5432/iam_test?user=postgres
+    services:
+      iamdb:
+        image: postgres:17.6-bookworm@sha256:f3bd19c606e442c3d7bdfa8002e03fe260a1023351e0ea4598032022b68dd6e3
+        env:
+          POSTGRES_DB: iam_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d iam_test"
+          --health-interval 5s --health-timeout 5s --health-retries 15
+    steps:
+      - name: Require exact source reference
+        run: '[[ "$IAM_SHA" =~ ^[a-f0-9]{40}$ ]]'
+      - uses: actions/checkout@v4
+        with:
+          path: gateway
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: jhzhfree/agent-iam
+          ref: ${{ inputs.iam_sha }}
+          path: iam
+          persist-credentials: false
+          token: ${{ secrets.IAM_READ_TOKEN || github.token }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: gateway/.go-version
+          cache-dependency-path: gateway/go.sum
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: gateway/.node-version
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare browser
+        working-directory: gateway/web
+        run: |
+          npm ci --no-fund --no-audit
+          npx playwright install --with-deps chromium
+      - name: Verify both repositories and build bundle
+        run: |
+          test "$(git -C iam rev-parse HEAD)" = "$IAM_SHA"
+          test "$(git -C gateway rev-parse HEAD)" = "$GITHUB_SHA"
+          bash gateway/scripts/build-release.sh "$VERSION" "$PWD/iam" "$PWD/release.zip"
+          python3 gateway/scripts/release.py verify release.zip "$(cut -d' ' -f1 release.zip.sha256)" > release.json
+          cat release.zip.sha256 >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: candidate-${{ github.sha }}-${{ github.run_attempt }}
+          if-no-files-found: error
+          path: |
+            release.zip
+            release.zip.sha256
+            release.json
