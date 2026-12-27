@@ -4,6 +4,7 @@ from pathlib import Path
 import tempfile
 import subprocess
 import unittest
+from unittest.mock import patch
 import zipfile
 
 import release
@@ -68,3 +69,56 @@ test ! -e "$(dirname "$0")/fail-$1" || ! grep -q 'v2.0.0' "$2/release.json"
             release.switch(self.root,*self.make('v2.0.0'),self.hook)
         self.assertFalse((self.root/'current').is_symlink())
         self.assertEqual((self.root/'events').read_text().splitlines()[-1],'stop')
+
+    def interrupt(self):
+        with patch.object(release.subprocess, 'run', side_effect=[None, SystemExit(77)]):
+            with self.assertRaises(SystemExit):
+                release.switch(self.root, *self.make('v2.0.0'), self.hook)
+
+    def test_interrupted_upgrade(self):
+        bundle = self.make()
+        release.switch(self.root, *bundle, self.hook)
+        previous = release.active(self.root)
+        self.interrupt()
+        with self.assertRaisesRegex(ValueError, 'pending'):
+            release.switch(self.root, *bundle, self.hook)
+        with patch.object(release.subprocess, 'run', side_effect=RuntimeError):
+            with self.assertRaises(RuntimeError):
+                release.recover(self.root, self.hook)
+        self.assertEqual(previous, release.active(self.root))
+        release.recover(self.root, self.hook)
+        self.assertFalse((self.root/release.PENDING).exists())
+
+    def test_interrupted_install(self):
+        self.interrupt()
+        with release.locked(self.root), self.assertRaises(BlockingIOError):
+            release.recover(self.root, self.hook)
+        release.recover(self.root, self.hook)
+        self.assertIsNone(release.active(self.root))
+        self.assertEqual((self.root/'events').read_text().strip(), 'stop')
+
+    def test_drift_and_tamper(self):
+        release.switch(self.root, *self.make(), self.hook)
+        previous = (self.root/'current').resolve()
+        self.interrupt()
+        new = release.active(self.root)
+        release.link(self.root, 'a'*64+'-foreign')
+        with self.assertRaisesRegex(ValueError, 'drift'):
+            release.recover(self.root, self.hook)
+        release.link(self.root, new)
+        (previous/'bin/gateway').write_bytes(b'changed')
+        with self.assertRaisesRegex(ValueError, 'artifact'):
+            release.recover(self.root, self.hook)
+        self.assertEqual(new, release.active(self.root))
+        self.assertTrue((self.root/release.PENDING).exists())
+
+    def test_adopt(self):
+        bundle = self.make()
+        release.switch(self.root, *bundle, self.hook)
+        release.anchor(self.root, release.active(self.root)).unlink()
+        with self.assertRaisesRegex(ValueError, 'adopt'):
+            release.switch(self.root, *bundle, self.hook)
+        release.adopt(self.root, *bundle)
+        (self.root/'current/release.json').write_text('{}')
+        with self.assertRaisesRegex(ValueError, 'manifest'):
+            release.switch(self.root, *bundle, self.hook)

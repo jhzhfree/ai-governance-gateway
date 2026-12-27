@@ -1,5 +1,6 @@
 """Linux release bundles and guarded single-host switches. No implicit schema changes."""
 import argparse
+from contextlib import contextmanager
 import fcntl
 import hashlib
 import json
@@ -96,17 +97,135 @@ def verify(path, checksum, target=None):
     return manifest
 
 
-def switch(root, bundle, checksum, hook):
-    require(hook.is_absolute() and hook.is_file() and os.access(hook, os.X_OK), 'external hook required')
-    root.mkdir(parents=True, exist_ok=True)
-    root = root.resolve()
-    current = root/'current'
+PENDING = '.release-pending.json'
+
+
+@contextmanager
+def locked(root):
     with (root/'.deploy.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        old = os.readlink(current) if current.is_symlink() else None
-        require(not current.exists() or old, 'current must be a release link')
+        yield lock.fileno()
+
+
+def save(path, value):
+    with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+        src = Path(tmp)/'record'
+        with src.open('x') as out:
+            json.dump(value, out)
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(src, path)
+
+
+def valid(name):
+    require(isinstance(name, str) and re.fullmatch(r'[0-9a-f]{64}-[\w-]+', name), 'invalid release name')
+    return name
+
+
+def active(root):
+    current = root/'current'
+    if current.is_symlink():
+        return valid(os.readlink(current))
+    require(not current.exists(), 'current must be a release link')
+
+
+def anchor(root, name):
+    return root/('.'+valid(name)+'.sha256')
+
+
+def inspect_tree(root, name, expected=None):
+    path = root/valid(name)
+    require(path.is_dir() and not path.is_symlink(), 'invalid release directory')
+    if expected is None:
+        ref = anchor(root, name)
+        require(ref.is_file() and not ref.is_symlink(), 'missing digest: adopt approved release first')
+        expected = json.loads(ref.read_text())
+    files = set()
+    for p in path.rglob('*'):
+        require(not p.is_symlink(), 'linked artifact')
+        if not p.is_dir():
+            require(p.is_file(), 'unexpected file type')
+            files.add(p.relative_to(path).as_posix())
+    data = (path/INDEX).read_bytes()
+    require(digest(data) == expected, 'installed manifest changed')
+    hashes = json.loads(data)['files']
+    require(files == set(hashes) | {INDEX}, 'installed file list changed')
+    for key, checksum in hashes.items():
+        with (path/key).open('rb') as stream:
+            require(hashlib.file_digest(stream, 'sha256').hexdigest() == checksum, 'installed artifact changed')
+        if key in BINS:
+            require((path/key).stat().st_mode & 0o111 == 0o111, 'executable permission missing')
+
+
+def adopt(root, bundle, checksum):
+    with locked(root):
+        require(not (root/PENDING).exists(), 'recovery pending')
+        name = active(root)
+        require(name and name.startswith(checksum+'-'), 'wrong installed release')
+        ref = anchor(root, name)
+        require(not ref.exists(), 'already enrolled')
+        with tempfile.TemporaryDirectory(dir=root) as tmp:
+            verify(bundle, checksum, Path(tmp))
+            expected = digest((Path(tmp)/INDEX).read_bytes())
+            inspect_tree(root, name, expected)
+            save(ref, expected)
+
+
+def link(root, name):
+    with tempfile.TemporaryDirectory(dir=root) as tmp:
+        pointer = Path(tmp)/'next'
+        pointer.symlink_to(name)
+        os.replace(pointer, root/'current')
+
+
+def check_hook(hook):
+    require(hook.is_absolute() and hook.is_file() and os.access(hook, os.X_OK), 'external hook required')
+
+
+def run(hook, fd, action, path):
+    subprocess.run([str(hook), action, str(path)], check=True, timeout=180,
+                   stdin=subprocess.DEVNULL, pass_fds=(fd,))
+
+
+def start(root, hook, fd, name):
+    run(hook, fd, 'restart', root/name)
+    run(hook, fd, 'health', root/name)
+    require(active(root) == name, 'current drift')
+    inspect_tree(root, name)
+
+
+def rollback(root, hook, fd):
+    record = json.loads((root/PENDING).read_text())
+    old, new = record['previous'], valid(record['candidate'])
+    current = active(root)
+    require(current in (old, new) and old != new, 'current drift')
+    if old is not None:
+        inspect_tree(root, old)
+        link(root, old)
+        start(root, hook, fd, old)
+    else:
+        if current:
+            (root/'current').unlink()
+        run(hook, fd, 'stop', root/new)
+        require(active(root) is None, 'current drift')
+    (root/PENDING).unlink()
+
+
+def recover(root, hook):
+    check_hook(hook)
+    with locked(root) as fd:
+        rollback(root.resolve(), hook, fd)
+
+
+def switch(root, bundle, checksum, hook):
+    check_hook(hook)
+    root.mkdir(parents=True, exist_ok=True)
+    root = root.resolve()
+    with locked(root) as fd:
+        require(not (root/PENDING).exists(), 'recovery pending')
+        old = active(root)
         if old:
-            require(re.fullmatch(r'[0-9a-f]{64}-[\w-]+', old) and (root/old).is_dir(), 'invalid previous release')
+            inspect_tree(root, old)
         with tempfile.TemporaryDirectory(dir=root) as tmp:
             staged = Path(tmp)/'candidate'
             manifest = verify(bundle, checksum, staged)
@@ -116,30 +235,19 @@ def switch(root, bundle, checksum, hook):
                     directory.chmod(0o755)
             dest = root/(checksum+'-'+Path(tmp).name)
             staged.rename(dest)
-
-            def link(name):
-                pointer = Path(tmp)/'next'
-                pointer.symlink_to(name)
-                os.replace(pointer, current)
-
-            def run(action, path):
-                subprocess.run([str(hook), action, str(path)], check=True, timeout=180, stdin=subprocess.DEVNULL)
-
-            run('preflight', dest)
-            link(dest.name)
-            try:
-                run('restart', dest)
-                run('health', dest)
-            except (Exception, KeyboardInterrupt):
-                if old:
-                    link(old)
-                    run('restart', root/old)
-                    run('health', root/old)
-                else:
-                    current.unlink()
-                    run('stop', dest)
-                raise
-            return manifest
+        save(anchor(root, dest.name), digest((dest/INDEX).read_bytes()))
+        run(hook, fd, 'preflight', dest)
+        inspect_tree(root, dest.name)
+        require(active(root) == old, 'current drift')
+        save(root/PENDING, dict(previous=old, candidate=dest.name))
+        try:
+            link(root, dest.name)
+            start(root, hook, fd, dest.name)
+        except (Exception, KeyboardInterrupt):
+            rollback(root, hook, fd)
+            raise
+        (root/PENDING).unlink()
+        return manifest
 
 
 def main():
@@ -150,18 +258,26 @@ def main():
         build.add_argument(field)
     for field in ['gateway_dir','iam_dir','output']:
         build.add_argument(field, type=Path)
-    for cmd in ['verify','activate']:
+    sub = actions.add_parser('recover')
+    sub.add_argument('root', type=Path)
+    sub.add_argument('hook', type=Path)
+    for cmd in ['verify','activate','adopt']:
         sub = actions.add_parser(cmd)
         sub.add_argument('bundle', type=Path)
         sub.add_argument('sha256')
-        if cmd=='activate':
+        if cmd!='verify':
             sub.add_argument('root', type=Path)
+        if cmd=='activate':
             sub.add_argument('hook', type=Path)
     args=cli.parse_args()
     if args.cmd=='pack':
         meta=dict(version=args.version, gateway=args.gateway, iam=args.iam,
                   issuer_origin=args.issuer_origin, target='linux-amd64', iam_schema=27)
         print(pack(args.gateway_dir,args.iam_dir,args.output,meta))
+    elif args.cmd=='recover':
+        recover(args.root,args.hook)
+    elif args.cmd=='adopt':
+        adopt(args.root,args.bundle,args.sha256)
     elif args.cmd=='verify':
         print(json.dumps(verify(args.bundle,args.sha256),indent=2))
     else:
