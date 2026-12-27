@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "app": "00000000-0000-4000-8000-000000000001",
+      "agent": "00000000-0000-4000-8000-000000000002",
+      "scope": "proxy:api:orders",
+      "execution_mode": "on_behalf_of",
+      "route_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "reference": "DEMO-522"
+    },
+    {
+      "app": "00000000-0000-4000-8000-000000000001",
+      "agent": "00000000-0000-4000-8000-000000000002",
+      "scope": "proxy:mcp:inventory",
+      "execution_mode": "autonomous",
+      "route_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "reference": "DEMO-522"
+    }
+  ]
+}

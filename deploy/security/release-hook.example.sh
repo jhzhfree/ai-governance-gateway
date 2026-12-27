@@ -3,6 +3,23 @@
 set -euo pipefail
 candidate=${2:?candidate directory required}
 units=(agentiam.service aigw-gateway.service aigw-guardrails.service)
+# Keep the checker outside the bundle so rollback to an older CLI remains possible.
+coverage_plan() {
+  local name=${1##*/} digest
+  digest=${name%%-*}
+  [[ "$digest" =~ ^[a-f0-9]{64}$ ]] || return 1
+  printf '%s/%s.json' "${COVERAGE_PLAN_DIR:?required}" "$digest"
+}
+check_plan() {
+  local plan
+  plan=$(coverage_plan "$1")
+  python3 -B - "${COVERAGE_CHECKER_DIR:?required}" "$plan" <<'PY'
+import sys
+sys.path.insert(0,sys.argv[1])
+from coverage_watch import approved_routes, asset_sync
+approved_routes(asset_sync.read(sys.argv[2]))
+PY
+}
 case "$1" in
   preflight)
     : "${AIGW_DATABASE_URL:?required}" "${IAM_WEB_ORIGIN:?required}" "${GATEWAY_WEB_ORIGIN:?required}"
@@ -13,7 +30,10 @@ with open(sys.argv[1]) as f:
     if json.load(f)['issuer_origin'] != sys.argv[2] or '.invalid' in sys.argv[2]:
         sys.exit('Keycloak origin mismatch')
 PY
-    if [[ ! -L "$(dirname "$candidate")/current" ]]; then
+    check_plan "$candidate"
+    if [[ -L "$(dirname "$candidate")/current" ]]; then
+      check_plan "$(readlink "$(dirname "$candidate")/current")"
+    else
       for unit in "${units[@]}"; do if systemctl is-active --quiet "$unit"; then echo "Existing service lacks rollback pointer" >&2; exit 1; fi; done
     fi
     "$candidate/bin/migrate" check >/dev/null
@@ -49,7 +69,8 @@ PY
         cmp "$response" "$candidate/web/dist/index.html"
       fi
     done
-    python3 -B "$candidate/connectors/coverage_watch.py" "$INVENTORY_CONFIG"
+    plan=$(coverage_plan "$candidate")
+    python3 -B "${COVERAGE_CHECKER_DIR:?required}/coverage_watch.py" "$INVENTORY_CONFIG" --required "$plan"
     ;;
   *) exit 2 ;;
 esac

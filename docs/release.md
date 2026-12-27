@@ -134,3 +134,23 @@ V5.16 已安装目录缺少摘要时，先从独立批准记录取得旧包摘�
 查询未验收的工单时每五秒刷新，读取失败后手动重查。页面使用本机时钟辅助显示，批准有效性与观察窗口由控制机最终裁定。请求断开、页面关闭和刷新均不等于取消执行。页面仅跟踪单个变更，不提供回退执行按钮。需要回退时执行第 125 至 126 章流程。
 
 设置 RELEASE_BROWSER_TEST=1 后运行 python3 -m unittest discover -s scripts -p 'test_*.py' 可使用已安装的 Playwright Chromium 验证独立页面。测试使用临时证书、模拟时间及节点适配器，不连接生产环境。
+
+## 130. 业务系统接入与发布前强制防护核验
+
+### 130.1 登记和复核
+
+业务负责人列出应用、智能体、接口或 MCP 工具，并为每条路由选定 autonomous 或 on_behalf_of。使用 Agent IAM 的 asset_sync.py 对照 OpenAPI、MCP 清单、Octop 工具和网关目录。先处理未映射资产，再登记必保范围、核实实际路由和独立防护证据。完成绑定复核后，由独立审批人按环境汇总完整计划，禁止直接把当前发现结果当作批准范围。
+
+计划沿用 version 1 的 entries 数组。每条记录包含应用与智能体 UUID（app、agent）、scope、execution_mode、route_hash 和审批引用 reference。示例见 deploy/security/coverage-plan.example.json。计划必须列出本次检查涉及的全部工作负载与路由。相同应用和智能体下禁止重复 scope。工具校验引用格式，工单真实性和清单写权限由企业审批流程保障。
+
+### 130.2 发版与回退
+
+安装新版外部 release-hook.example.sh 时，设置 COVERAGE_CHECKER_DIR 指向受保护的 Agent IAM V5.22 connectors 目录，设置 COVERAGE_PLAN_DIR 指向本环境独立审批清单目录。按联合 ZIP 的完整小写 SHA-256 命名文件，后缀为 .json。新旧包的清单均需保留。预检读取两份清单并检查格式，健康检查按实际目标版本选择清单，回退也使用同一套外部核验程序。旧钩子须显式更新。
+
+|检查对象|阻断条件|业务处置|
+|---|---|---|
+|应用与智能体|整组漏配、绑定失效、未复核、角色不匹配或撤权未同步|核对接入配置和 IAM 绑定，处理冲突并重新复核|
+|代表用户执行|缺少关联员工，或实际模式偏离批准模式|核对员工关系和委托授权，禁止降级为自主执行|
+|强制防护范围|未登记、超出批准清单、路由摘要漂移或节点证据不一致|暂停放流，重新登记、验证并独立审批|
+
+执行 python3 coverage_watch.py inventory.json --required approved.json，退出码 0 表示本次核对通过，1 表示采集或配置异常，2 表示存在缺口。查看 release_blockers、gaps 和 unassigned 定位原因。此检查不替代执行时的在线 IAM 验证，也无法发现同时遗漏于批准清单与采集配置之外的业务系统。
