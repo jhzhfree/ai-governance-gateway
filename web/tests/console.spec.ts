@@ -1294,3 +1294,70 @@ test('device enrollment, required policy, DPoP inference and revocation use real
     ).status(),
   ).toBe(401);
 });
+
+test('release plan and local canary evidence', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('link', { name: /使用组织账号登录/ }).click();
+  await page.getByRole('button', { name: /新建组织/ }).click();
+  await page.getByLabel('组织名称', { exact: true }).fill('发布验收组');
+  await page.getByRole('button', { name: '确认创建' }).click();
+  await page.getByRole('button', { name: /发布管理/ }).click();
+  await page.getByText('新建发布计划').click();
+  for (const [name, value] of Object.entries({
+    change: 'C1',
+    environment: 'qa',
+    requester: 'alice',
+    nodes: 'a,b,c',
+    sha256: 'a'.repeat(64),
+  }))
+    await page.locator('.fleet input[name="' + name + '"]').fill(value);
+  const download = page.waitForEvent('download');
+  await page.getByText('下载计划 JSON').click();
+  expect((await download).suggestedFilename()).toBe('C1.json');
+  await page.getByText('新建发布计划').click();
+  const record = {
+    plan: {
+      change: 'C1',
+      environment: 'qa',
+      nodes: ['a', 'b', 'c'],
+      requester: 'alice',
+      soak_seconds: 60,
+      sha256: '971af6f9b74aedcfc46217b174aaf25b10c8c26859f09945de83d5743c48bb75',
+    },
+    fingerprint: '490e447dfbf530a6e0ff8aecbcf23b2ec45250f04bfeb17b417c86ae5a235a82',
+    version: 'v5.16.0-rc.1',
+    status: 'observing',
+    ready_at: 160,
+    events: ['approve', 'drain', 'activate', 'accept', 'restore'].map((action, i) => ({
+      action,
+      node: i ? 'a' : null,
+      stage: 'canary',
+      at: 100,
+      evidence: 'ref-' + i,
+      ...(i ? {} : { approver: 'bob', expires: 1000 }),
+    })),
+  };
+  async function load() {
+    await page.getByLabel('导入控制机记录').setInputFiles({
+      name: 'C1.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(record)),
+    });
+  }
+  await load();
+  await expect(page.getByText(/灰度观察中/)).toBeVisible();
+  await page.getByLabel('筛选节点').selectOption('b');
+  await expect(page.getByText('ref-1')).toHaveCount(0);
+  await expect(page.getByText('ref-0')).toBeVisible();
+  record.status = 'accepted';
+  await load();
+  await expect(page.getByText('记录状态与验收证据不一致。')).toBeVisible();
+  Object.assign(record, { status: 'pending', node: 'a', action: 'restore' });
+  await load();
+  await expect(page.getByText(/放流 结果待核实/)).toBeVisible();
+  await page.getByText('回退核对清单').click();
+  await expect(page.getByText(/已放流节点另行审批回退/)).toBeVisible();
+  record.plan.change = 'other';
+  await load();
+  await expect(page.getByText('计划指纹不一致。')).toBeVisible();
+});

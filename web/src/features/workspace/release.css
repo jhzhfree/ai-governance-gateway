@@ -1,0 +1,76 @@
+.fleet {
+  padding: 24px;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.fleet header,
+.fleet aside,
+.fleet details,
+.fleet-file {
+  display: block;
+  padding: 16px;
+  border-radius: 12px;
+  background: #f2f6f8;
+  margin: 16px 0;
+}
+.fleet header {
+  background: #123f39;
+  color: white;
+}
+.fleet header p {
+  color: #cef3e2;
+}
+.fleet aside,
+.fleet [role='alert'] {
+  background: #fff2da;
+  color: #793c04;
+  padding: 12px;
+}
+.fleet summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.fleet form,
+.fleet-grid,
+.fleet-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+.fleet article,
+.fleet input,
+.fleet select,
+.fleet button {
+  display: block;
+  max-width: 100%;
+  background: white;
+  border: 1px solid #ccd9dc;
+  padding: 12px;
+  border-radius: 9px;
+}
+.fleet input,
+.fleet progress {
+  width: 100%;
+  margin-top: 6px;
+  accent-color: #176a57;
+}
+.fleet button {
+  background: #176a57;
+  color: white;
+  cursor: pointer;
+  align-self: end;
+}
+.fleet-row {
+  font-size: 14px;
+  border-bottom: 1px solid var(--line);
+  padding: 10px 0;
+  align-items: center;
+}
+.fleet article {
+  background: #eff9f4;
+  color: #155343;
+}
+.fleet h3 {
+  margin: 8px 0;
+}

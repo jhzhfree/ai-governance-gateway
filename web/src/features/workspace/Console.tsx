@@ -1,3 +1,4 @@
+import { ReleasePanel } from './ReleasePanel';
 import { useRef, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -96,6 +97,7 @@ export function Console({ session }: { session: Session }) {
         'reports',
         'alerts',
         'ownership',
+        'release',
       ] as const
     ).find((value) => value === params.get('view')) ?? 'overview';
   const viewLabel = {
@@ -115,6 +117,7 @@ export function Console({ session }: { session: Session }) {
     reports: '成本报表',
     alerts: '预算告警',
     ownership: '组织交接',
+    release: '发布管理',
   }[view];
   const audit = usePage<Audit>(
     identity,
@@ -274,11 +277,13 @@ export function Console({ session }: { session: Session }) {
             ['reports', '▤', '成本报表'],
             ['alerts', '⚑', '预算告警'],
             ['ownership', '⇢', '组织交接'],
+            ['release', '↗', '发布管理'],
           ]
             .filter(
               ([id]) =>
                 (id !== 'local' || session.auth_mode === 'local') &&
-                (!['members', 'departments', 'content', 'keywords'].includes(id) || canManage),
+                (!['members', 'departments', 'content', 'keywords', 'release'].includes(id) ||
+                  canManage),
             )
             .map(([id, icon, label]) => (
               <button
@@ -484,6 +489,7 @@ export function Console({ session }: { session: Session }) {
                 view !== 'budget' &&
                 view !== 'reports' &&
                 view !== 'alerts' &&
+                view !== 'release' &&
                 view !== 'ownership' && (
                   <section className="panel">
                     <Empty
@@ -527,6 +533,12 @@ export function Console({ session }: { session: Session }) {
                   csrf={session.csrf_token}
                   canManage={canManage}
                 />
+              ) : view === 'release' ? (
+                canManage ? (
+                  <ReleasePanel key={orgPath} />
+                ) : (
+                  <p>仅组织管理员可见</p>
+                )
               ) : view === 'ownership' ? (
                 <OwnershipPanel
                   key={orgPath}
