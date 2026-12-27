@@ -1,3 +1,5 @@
+import os
+from pathlib import Path
 import http.client
 import json
 import shutil
@@ -108,17 +110,20 @@ class ControlTest(unittest.TestCase):
             worker.start()
             try:
                 context = ssl.create_default_context(cafile=cert)
-                def send():
+                def send(mime='application/json', site='same-origin'):
                     conn = http.client.HTTPSConnection('localhost',svc.server_port,
                                                       context=context,timeout=5)
                     try:
-                        conn.request('POST','/submit/C1',json.dumps(self.plan))
+                        conn.request('POST','/submit/C1',json.dumps(self.plan),
+                                     headers={'Content-Type':mime,'Sec-Fetch-Site':site})
                         return conn.getresponse().status
                     finally:
                         conn.close()
                 with self.assertRaises((ssl.SSLError, ConnectionError)):
                     send()
                 context.load_cert_chain(client,private)
+                self.assertEqual(send('text/plain'),400)
+                self.assertEqual(send(site='cross-site'),400)
                 self.assertEqual(send(),200)
                 status = release_client.request('localhost',svc.server_port,context,'status','C1')
                 self.assertEqual(status['order']['plan'],self.plan)
@@ -134,6 +139,15 @@ class ControlTest(unittest.TestCase):
                 self.assertEqual(result['snapshot']['status'],'accepted')
                 self.assertEqual([e['actor'] for e in result['order']['history']],
                                  ['carol','ops','carol','ops'])
+                if os.environ.get('RELEASE_BROWSER_TEST') == '1':
+                    self.f.now.return_value = 1798761600
+                    (self.f.root/'expiry').write_text('1798762500')
+                    for principal in self.config['clients'].values():
+                        principal['roles'].append('read')
+                    plan.write_text(json.dumps(dict(self.plan,change='C2')))
+                    subprocess.run(['node','scripts/release-browser.mjs',str(self.f.root),
+                                    str(svc.server_port)],cwd=Path(__file__).resolve().parents[1]/'web',
+                                   check=True,timeout=100)
             finally:
                 svc.shutdown()
                 worker.join()

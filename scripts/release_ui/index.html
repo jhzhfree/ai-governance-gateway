@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>序衡 · 在线发布台</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <span>序衡　/　发布控制机</span>
+        <p id="identity">正在验证个人证书…</p>
+        <h1>在线发布台</h1>
+      </header>
+      <section>
+        <h2>核对变更</h2>
+        <label
+          >导入独立复核的计划 JSON<input type="file" id="file" accept=".json"
+        /></label>
+        <div class="bar">
+          <input
+            aria-label="变更号"
+            id="change"
+            placeholder="输入变更号查询"
+            maxlength="96"
+          /><button id="lookup">查询工单</button
+          ><button id="submit" hidden>提交计划</button>
+        </div>
+        <p id="message" role="status"></p>
+        <div id="plan"></div>
+        <div class="bar">
+          <button id="approve" hidden>审批</button
+          ><button id="execute" hidden>执行</button>
+        </div>
+      </section>
+      <section id="live" hidden>
+        <h2 id="state"></h2>
+        <p id="notice"></p>
+        <div id="nodes"></div>
+        <h2>工单历史</h2>
+        <div id="history"></div>
+        <h2>节点与外部审批回执</h2>
+        <div id="events"></div>
+      </section>
+    </main>
+  </body>
+</html>

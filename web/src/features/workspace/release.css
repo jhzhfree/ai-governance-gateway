@@ -74,3 +74,11 @@
 .fleet h3 {
   margin: 8px 0;
 }
+.fleet-online {
+  display: inline-block;
+  padding: 10px 16px;
+  background: #176a57;
+  color: white;
+  border-radius: 8px;
+  text-decoration: none;
+}

@@ -24,7 +24,7 @@ root=Path(__file__).parent
 with (root/'log').open('a') as out:
     print(q['action'], q['node'], file=out)
 ok=not (root/(q['action']+'-'+str(q['node']))).exists()
-print(json.dumps(dict(q,ok=ok,evidence='ref',approver='bob',expires=1000)))
+print(json.dumps(dict(q,ok=ok,evidence='ref',approver='bob',expires=int((root/'expiry').read_text()) if (root/'expiry').exists() else 1000)))
 """)
         self.adapter.chmod(0o700)
         clock = patch('fleet_release.time.time', return_value=100)

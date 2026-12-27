@@ -134,6 +134,8 @@ async function read(file: File) {
   return s;
 }
 
+const controller = (import.meta as ImportMeta & { env: { VITE_RELEASE_ORIGIN?: string } }).env
+  .VITE_RELEASE_ORIGIN;
 export function ReleasePanel() {
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [error, setError] = useState('');
@@ -146,6 +148,11 @@ export function ReleasePanel() {
       <div className="eyebrow">发布管理 · 离线工作区</div>
       <h2>灰度发布与验收</h2>
       <p>计划与记录仅在本机处理。快照无法证明审批来源或实时服务状态，请与控制机核对。</p>
+      {controller && /^https:\/\/[a-zA-Z0-9.-]+(:[0-9]+)?$/.test(controller) && (
+        <a className="fleet-online" target="_blank" rel="noopener noreferrer" href={controller}>
+          打开在线发布台 ↗ · 需要个人证书
+        </a>
+      )}
       <details>
         <summary>新建发布计划</summary>
         <form

@@ -1,0 +1,104 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  background: #f1f5f6;
+  color: #152e37;
+  margin: 0;
+  font:
+    15px/1.65 system-ui,
+    sans-serif;
+}
+main {
+  width: min(960px, 94%);
+  margin: 32px auto;
+  overflow-wrap: anywhere;
+}
+header,
+section {
+  padding: clamp(16px, 4vw, 34px);
+  border-radius: 18px;
+  margin-bottom: 18px;
+  background: white;
+  box-shadow: 0 4px 22px #15364709;
+}
+header {
+  background: linear-gradient(110deg, #103e3b, #176b5e);
+  color: white;
+}
+header span {
+  letter-spacing: 2px;
+  color: #bbeadd;
+}
+header p {
+  float: right;
+  margin: 0;
+}
+h1 {
+  margin: 22px 0 0;
+  font-size: 32px;
+}
+h2 {
+  font-size: 19px;
+  margin: 18px 0 12px;
+}
+h2:first-child {
+  margin-top: 0;
+}
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
+}
+button,
+input {
+  font: inherit;
+  max-width: 100%;
+  padding: 9px 14px;
+  border-radius: 9px;
+  border: 1px solid #c7d7da;
+}
+input[type="file"] {
+  display: block;
+  margin-top: 8px;
+  width: 100%;
+}
+button {
+  background: #126454;
+  color: white;
+  border: none;
+  cursor: pointer;
+}
+button:hover {
+  background: #10433c;
+}
+button:disabled {
+  opacity: 0.6;
+}
+#execute {
+  background: #944411;
+}
+#nodes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+  gap: 12px;
+}
+article {
+  background: #e8f5f1;
+  color: #114f45;
+  border-radius: 10px;
+  padding: 15px;
+}
+#notice,
+#message {
+  color: #854310;
+}
+section div p {
+  border-bottom: 1px solid #e7eeee;
+  padding: 7px 0;
+  margin: 0;
+}
+#plan {
+  color: #355467;
+}

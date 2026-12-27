@@ -108,10 +108,24 @@ class Handler(BaseHTTPRequestHandler):
 
     def handle_request(self):
         try:
+            cert = self.connection.getpeercert(binary_form=True)
+            client = self.server.control.config['clients'].get(digest(cert))
+            if not client:
+                raise PermissionError
+            assets = {'/': ('index.html','text/html'), '/app.js': ('app.js','text/javascript'),
+                      '/style.css': ('style.css','text/css')}
+            if self.command == 'GET' and self.path in assets:
+                name, mime = assets[self.path]
+                return self.respond(200, (Path(__file__).parent/'release_ui'/name).read_bytes(), mime)
+            if self.command == 'GET' and self.path == '/identity':
+                return self.respond(200, json.dumps(dict(id=client['id'], roles=client['roles'])).encode())
             _, operation, change = self.path.split('/')
             require((self.command=='GET') == (operation=='status'), 'wrong method')
             body = None
             if self.command=='POST':
+                require(self.headers.get_content_type() == 'application/json', 'JSON required')
+                require(self.headers.get('Sec-Fetch-Site','same-origin') == 'same-origin',
+                        'cross-site request')
                 size = int(self.headers.get('Content-Length','0'))
                 require(0 < size <= 65536 and not self.headers.get('Transfer-Encoding'), 'bad body')
                 body = json.loads(self.rfile.read(size))
@@ -127,9 +141,15 @@ class Handler(BaseHTTPRequestHandler):
             code, result = 400, {'error':'invalid request or unmet release conditions'}
         except (OSError, subprocess.SubprocessError):
             code, result = 409, {'error':'check controller state before retrying'}
-        payload = json.dumps(result).encode()
+        self.respond(code, json.dumps(result).encode())
+
+    def respond(self, code, payload, mime='application/json'):
         self.send_response(code)
-        self.send_header('Content-Type','application/json')
+        self.send_header('Content-Type',mime+'; charset=utf-8')
+        self.send_header('X-Content-Type-Options','nosniff')
+        self.send_header('Referrer-Policy','no-referrer')
+        self.send_header('Content-Security-Policy', "default-src 'self'; frame-ancestors 'none'; "
+                         "base-uri 'none'; form-action 'none'; object-src 'none'")
         self.send_header('Cache-Control','no-store')
         self.send_header('Content-Length',str(len(payload)))
         self.end_headers()
