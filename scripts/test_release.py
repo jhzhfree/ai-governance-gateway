@@ -40,6 +40,22 @@ test ! -e "$(dirname "$0")/fail-$1" || ! grep -q 'v2.0.0' "$2/release.json"
             z.writestr(release.INDEX,json.dumps(meta))
         return path,hashlib.sha256(path.read_bytes()).hexdigest()
 
+    def test_migration_sequence(self):
+        jar = self.root/'iam.jar'
+        def write(versions, content=b'SELECT 1'):
+            with zipfile.ZipFile(jar, 'w') as archive:
+                for i, version in enumerate(versions):
+                    archive.writestr(f'BOOT-INF/classes/db/migration/V{version}__step{i}.sql', content)
+        write([3, 1, 2])
+        release.check_migrations(jar, 3)
+        for versions in ([1, 1, 3], [1, 3], [1, 3, 4], [1, '02', 3]):
+            with self.subTest(versions=versions), self.assertRaises(ValueError):
+                write(versions)
+                release.check_migrations(jar, 3)
+        write([1], b'  ')
+        with self.assertRaises(ValueError):
+            release.check_migrations(jar, 1)
+
     def test_integrity(self):
         with self.assertRaises(ValueError):
             release.verify(self.make()[0],'0'*64)

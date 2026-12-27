@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Release version such as v5.16.0-rc.1
+        description: Release version such as v5.31.0-rc.1
         required: true
         type: string
       iam_sha:
@@ -65,6 +65,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Install IAM connector test dependencies
+        run: python3 -m pip install -r iam/connectors/requirements.txt
       - name: Prepare browser
         working-directory: gateway/web
         run: |

@@ -35,15 +35,26 @@ def metadata(meta):
     require(re.fullmatch(r'https://[a-z0-9.-]+(:[0-9]+)?', meta['issuer_origin']), 'invalid issuer origin')
 
 
+def check_migrations(jar, schema):
+    prefix = 'BOOT-INF/classes/db/migration/'
+    versions = []
+    with zipfile.ZipFile(jar) as archive:
+        for entry in archive.infolist():
+            if not entry.filename.startswith(prefix + 'V'):
+                continue
+            match = re.fullmatch(r'V([1-9][0-9]*)__[^/]+[.]sql', entry.filename[len(prefix):])
+            require(match and archive.read(entry).strip(), 'invalid IAM migration')
+            versions.append(int(match[1]))
+    require(sorted(versions) == list(range(1, schema + 1)), 'unexpected IAM schema')
+
+
 def pack(gateway, iam, output, meta):
     metadata(meta)
     require(meta['iam_schema'] == 28, 'new releases require IAM V28')
     files = {name: gateway/name for name in BINS}
     jar, = (iam/'control-plane/target').glob('control-plane-*.jar')
     files['iam/control-plane.jar'] = jar
-    with zipfile.ZipFile(jar) as archive:
-        migrations = [n for n in archive.namelist() if n.startswith('BOOT-INF/classes/db/migration/V')]
-        require(len(migrations) == 28 and any('/V28__' in n for n in migrations), 'unexpected IAM schema')
+    check_migrations(jar, meta["iam_schema"])
     for name in REQUIRED:
         if name.startswith('connectors/'):
             files[name] = iam/name

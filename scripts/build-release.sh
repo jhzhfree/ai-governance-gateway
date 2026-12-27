@@ -29,6 +29,7 @@ git -C "$iam" archive "$iam_sha" | tar -xf - -C "$work/iam"
   bash scripts/test-release-binaries.sh "$PWD/bin"
 )
 bash "$work/iam/deploy/build-release.sh"
+bash "$work/iam/deploy/verify-console.sh" "$work/gateway"
 python3 "$work/gateway/scripts/release.py" pack "$version" "$gateway_sha" "$iam_sha" "$VITE_KEYCLOAK_URL" \
   "$work/gateway" "$work/iam" "$output" >"$work/digest"
 printf '%s  %s\n' "$(cat "$work/digest")" "$(basename "$output")" | tee "$output.sha256"
