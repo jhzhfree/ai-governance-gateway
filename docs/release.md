@@ -91,3 +91,26 @@ V5.16 已安装目录缺少摘要时，先从独立批准记录取得旧包摘�
 |记录显示已验收|所有节点均有最终复核回执|与审批平台、监控系统及审计记录交叉确认|
 
 计划指纹无法证明回执来源。导入记录不触发网络发布、审批或回退。放流数量仅统计历史放流回执，实际流量以负载均衡器为准。若校验失败，页面清除旧快照，应从受控来源重新获取文件。
+
+## 128. 发布机在线审批与受控执行
+
+### 128.1 部署与身份
+
+每个集群独立部署一套控制服务，使用专用低权限账号和私有管理网络。服务默认监听 127.0.0.1:9443。提前创建权限为 0700 的 /srv/fleet，将第 126 章已有状态迁入 states，并停用旧的直接执行入口。将核准 ZIP 按小写 SHA-256 加 .zip 命名，置于 bundles。工单保存在 orders。适配器、配置、证书和制品由可信运维人员维护，调用方不得写入。
+
+启动命令为 python3 scripts/release_control.py /srv/fleet config.json /etc/ai/fleet-adapter server.crt server.key clients-ca.crt。配置格式示例为 {"environment":"prod","nodes":["gw01","gw02"],"min_soak":600,"clients":{}}。空 clients 拒绝所有调用。以证书 DER 内容的 SHA-256 小写十六进制作为 clients 键，值示例为 {"id":"alice","roles":["request","read"]}。分别登记审批人和执行人。账号使用统一身份源的唯一标识，同一人员换证保持相同标识。证书轮换或撤权后移除旧指纹并重启。使用网络访问控制和连接数限制保护此内部服务。
+
+### 128.2 客户端及约束
+
+客户端命令前缀为 python3 scripts/release_client.py localhost client.crt client.key server-ca.crt。各操作使用对应人员的证书，服务端证书须匹配主机名。客户端可以直接使用第 127 章下载的计划。审批人应独立核对变更内容及批准的制品摘要。
+
+|客户端参数与接口|权限|处理结果|
+|---|---|---|
+|submit plan.json · POST /submit/{change}|request|校验申请人、环境、登记节点、最短观察时间，变更号不可重复|
+|approve plan.json canary · POST /approve/{change}|approve|核对阶段和指纹，拒绝自审，批准有效期 30 分钟|
+|execute plan.json canary · POST /execute/{change}|execute|消费一次批准，复核范围与制品，并调用第 126 章外部审批和执行流程|
+|status CHG-518 · GET /status/{change}|read|查询工单历史及最近节点快照，追加 --snapshot 可导出供控制台导入的 JSON|
+
+观察期完成后用 promote 替换 canary，重新审批并执行。审批与执行请求体为 stage 和 fingerprint 两个字段，提交请求体为完整计划。控制机串行处理写入，读取不等待远端动作完成。调用超时不代表发布停止。先查询状态，unconfirmed 表示结果尚未确认，interrupted 表示调用异常，需结合节点记录排查。无节点动作时可重新审批，有 pending 时按第 126 章人工核验。每次开始动作前检查审批有效期，已开始的动作不会因过期自动中断。
+
+服务使用本机文件持久化，查询反映最近一次写入，工单与节点快照可能短暂不同步。需独立备份和外送审计。该接口不与浏览器共享凭证，未接入企业生产证书、IAM 目录或负载均衡器。生产接入前需验证实际身份映射、外部审批、故障恢复及监控告警。

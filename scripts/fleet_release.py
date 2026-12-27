@@ -15,20 +15,26 @@ def identifier(value):
     return value
 
 
-def advance(stage, plan, bundle, root, adapter):
-    require(stage in ('canary', 'promote'), 'unknown stage')
-    check_hook(adapter)
+def fingerprint(plan):
     require(set(plan) == {'change', 'environment', 'nodes', 'sha256', 'requester', 'soak_seconds'},
             'unexpected plan fields')
-    change = identifier(plan['change'])
+    identifier(plan['change'])
     identifier(plan['environment'])
-    requester = identifier(plan['requester'])
+    identifier(plan['requester'])
     nodes = plan['nodes']
     require(isinstance(nodes, list) and len(nodes) >= 2 and
             len({identifier(n) for n in nodes}) == len(nodes), 'invalid nodes')
     soak = plan['soak_seconds']
     require(type(soak) is int and soak > 0, 'invalid observation period')
-    key = digest(json.dumps(plan, sort_keys=True, separators=(',', ':')).encode())
+    require(re.fullmatch('[a-f0-9]{64}', plan['sha256']), 'invalid digest')
+    return digest(json.dumps(plan, sort_keys=True, separators=(',', ':')).encode())
+
+
+def advance(stage, plan, bundle, root, adapter, *, deadline=None):
+    require(stage in ('canary', 'promote'), 'unknown stage')
+    check_hook(adapter)
+    key = fingerprint(plan)
+    change, requester, nodes, soak = (plan[k] for k in ('change','requester','nodes','soak_seconds'))
     path = root/(change+'.json')
     with locked(root) as fd:
         for other in root.glob('*.json'):
@@ -44,6 +50,7 @@ def advance(stage, plan, bundle, root, adapter):
             require(time.time() >= state['ready_at'], 'observation incomplete')
 
         def invoke(action, node):
+            require(deadline is None or time.time() < deadline, 'controller approval expired')
             request = dict(plan=plan, fingerprint=key, stage=stage, action=action, node=node,
                            bundle=str(bundle.resolve()))
             result = subprocess.run([str(adapter), action], input=json.dumps(request), text=True,
