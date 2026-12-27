@@ -31,18 +31,19 @@ def metadata(meta):
     require(re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[0-9]+)?', meta['version']), 'invalid version')
     for key in ('gateway', 'iam'):
         require(re.fullmatch('[0-9a-f]{40}', meta[key]), 'invalid source revision')
-    require(meta['target'] == 'linux-amd64' and meta['iam_schema'] == 27, 'incompatible target')
+    require(meta['target'] == 'linux-amd64' and meta['iam_schema'] in (27, 28), 'incompatible target')
     require(re.fullmatch(r'https://[a-z0-9.-]+(:[0-9]+)?', meta['issuer_origin']), 'invalid issuer origin')
 
 
 def pack(gateway, iam, output, meta):
     metadata(meta)
+    require(meta['iam_schema'] == 28, 'new releases require IAM V28')
     files = {name: gateway/name for name in BINS}
     jar, = (iam/'control-plane/target').glob('control-plane-*.jar')
     files['iam/control-plane.jar'] = jar
     with zipfile.ZipFile(jar) as archive:
         migrations = [n for n in archive.namelist() if n.startswith('BOOT-INF/classes/db/migration/V')]
-        require(len(migrations) == 27 and any('/V27__' in n for n in migrations), 'unexpected IAM schema')
+        require(len(migrations) == 28 and any('/V28__' in n for n in migrations), 'unexpected IAM schema')
     for name in REQUIRED:
         if name.startswith('connectors/'):
             files[name] = iam/name
@@ -272,7 +273,7 @@ def main():
     args=cli.parse_args()
     if args.cmd=='pack':
         meta=dict(version=args.version, gateway=args.gateway, iam=args.iam,
-                  issuer_origin=args.issuer_origin, target='linux-amd64', iam_schema=27)
+                  issuer_origin=args.issuer_origin, target='linux-amd64', iam_schema=28)
         print(pack(args.gateway_dir,args.iam_dir,args.output,meta))
     elif args.cmd=='recover':
         recover(args.root,args.hook)

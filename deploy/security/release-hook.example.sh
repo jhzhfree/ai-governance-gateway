@@ -27,7 +27,10 @@ case "$1" in
     python3 - "$candidate/release.json" "$IAM_EXPECTED_ISSUER_ORIGIN" <<'PY'
 import json,sys
 with open(sys.argv[1]) as f:
-    if json.load(f)['issuer_origin'] != sys.argv[2] or '.invalid' in sys.argv[2]:
+    metadata=json.load(f)
+    if metadata['iam_schema'] != 28:
+        sys.exit('New activation requires IAM V28')
+    if metadata['issuer_origin'] != sys.argv[2] or '.invalid' in sys.argv[2]:
         sys.exit('Keycloak origin mismatch')
 PY
     check_plan "$candidate"
@@ -40,11 +43,11 @@ PY
     : "${IAM_PG_SERVICE:?required}" "${GUARDRAILS_PG_SERVICE:?required}" "${BACKUP_DIR:?required}"
     export PGCONNECT_TIMEOUT=5 PGOPTIONS="-c default_transaction_read_only=on -c statement_timeout=10000"
     version_ok=$(PGSERVICE="$IAM_PG_SERVICE" psql -XAtw -v ON_ERROR_STOP=1 -c "
-      SELECT count(*)=27 AND count(DISTINCT version::integer)=27 AND min(version::integer)=1
-         AND max(version::integer)=27 AND bool_and(success)
+      SELECT count(*)=28 AND count(DISTINCT version::integer)=28 AND min(version::integer)=1
+         AND max(version::integer)=28 AND bool_and(success)
       FROM flyway_schema_history WHERE version IS NOT NULL")
     test "$version_ok" = t
-    PGSERVICE="$IAM_PG_SERVICE" psql -Xqw -v ON_ERROR_STOP=1 -c       'SELECT rule_id,agent_id,scope FROM separation_conflict LIMIT 0; SELECT next_attempt FROM certification_sync LIMIT 0'
+    PGSERVICE="$IAM_PG_SERVICE" psql -Xqw -v ON_ERROR_STOP=1 -c       'SELECT stamp,scope,state FROM scope_review LIMIT 0; SELECT rule_id,agent_id,scope FROM separation_conflict LIMIT 0; SELECT next_attempt FROM certification_sync LIMIT 0'
     PGSERVICE="$GUARDRAILS_PG_SERVICE" psql -Xqw -v ON_ERROR_STOP=1 -c       'SELECT summary FROM sec_approval LIMIT 0; SELECT result FROM sec_event LIMIT 0; SELECT content_rules,previous_rules,input_limit FROM sec_route_control LIMIT 0; SELECT business_status FROM sec_business_receipt LIMIT 0'
     for db in gateway guardrails iam; do
       dump="$BACKUP_DIR/$db.dump"

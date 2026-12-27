@@ -11,7 +11,7 @@
 |交付项|内容|放行条件|
 |---|---|---|
 |网关|gateway、guardrails、migrate、aigw 与 web/dist|Go 竞态测试、API 对齐、前端类型检查与浏览器回归，隔离库迁移和恢复检查|
-|身份平台|iam/control-plane.jar、iam/web 与覆盖巡检脚本|IAM 集成测试、V27 迁移资源检查、锁定依赖构建与连接器测试|
+|身份平台|iam/control-plane.jar、iam/web 与覆盖巡检脚本|IAM 集成测试、V28 迁移资源检查、锁定依赖构建与连接器测试|
 |发布证据|release.json 与 ZIP 外部 SHA-256|核对两个提交、目标环境、文件清单及摘要。通过受信任审批渠道保存 ZIP 摘要|
 
 构建输出不包含数据库口令、客户端密钥、系统服务配置或生产策略。发布包版本独立于 JAR 内部模块版本。摘要用于完整性验证，不代替制品签名。部署端使用可信仓库的脚本执行 python3 scripts/release.py verify /tmp/release.zip "$APPROVED_SHA256"。不得从同一个未验证下载位置读取摘要作为批准依据。
@@ -20,7 +20,7 @@
 
 将 deploy/security/release-hook.example.sh 安装为主机上的独立受保护可执行文件，按实际环境核对 systemd 服务名、反向代理和路径。主机需有 Python 3.12、PostgreSQL 客户端、curl 与 systemd。发布根目录由运维账号独占写入，服务只读。服务和两个站点通过 current 读取对应目录。IAM 的 /health 需由可信 HTTPS 代理直接转发到控制平面。
 
-生产数据库变更须单独审批并先完成备份和兼容性评估。使用网关迁移工具 up、status、check，独立护栏库运行 guardrails migrate，IAM 确认 Flyway V1 至 V27 成功。不要将服务重启作为首次迁移步骤。示例钩子读取 AIGW_DATABASE_URL、IAM_PG_SERVICE 和 GUARDRAILS_PG_SERVICE，后两者使用受控 libpq 服务配置。BACKUP_DIR 下需有 24 小时内创建的 gateway.dump、guardrails.dump、iam.dump。pg_restore --list 仅检查备份目录可读性，生产仍应单独演练恢复。
+生产数据库变更须单独审批并先完成备份和兼容性评估。使用网关迁移工具 up、status、check，独立护栏库运行 guardrails migrate，IAM 确认 Flyway V1 至 V28 成功。不要将服务重启作为首次迁移步骤。示例钩子读取 AIGW_DATABASE_URL、IAM_PG_SERVICE 和 GUARDRAILS_PG_SERVICE，后两者使用受控 libpq 服务配置。BACKUP_DIR 下需有 24 小时内创建的 gateway.dump、guardrails.dump、iam.dump。pg_restore --list 仅检查备份目录可读性，生产仍应单独演练恢复。
 
 配置 IAM_EXPECTED_ISSUER_ORIGIN、IAM_WEB_ORIGIN、GATEWAY_WEB_ORIGIN 和 INVENTORY_CONFIG。后者沿用第 121 章的巡检配置，需提前准备所有必需工作负载的证书、IAM 令牌、节点快照和清单。禁止把演练域名 login.example.invalid 用于正式上线。
 
@@ -206,3 +206,17 @@ V5.16 已安装目录缺少摘要时，先从独立批准记录取得旧包摘�
 到期视图按路由汇总已过期或 7 天内到期的启用绑定。业务管理员核对任务周期后决定续期或缩减授权。系统不会因零记录自动撤权。
 
 如需紧急撤销某智能体在全部应用中的凭证，单独展开全局凭证撤销区，核对智能体名称和标识后确认提交。申请进入原有独立审批队列，提交人与批准人必须不同。单条路由权限收窄应通过绑定和角色调整完成。
+
+## 135. 单条 API 与 MCP 权限撤销
+
+### 135.1 申请与审批
+
+在 IAM 应用复核页面展开单条撤权，选择智能体和路由，核对保留的绑定权限并填写工单号。申请绑定复核版本，有效期 24 小时。申请人可以撤回，另一名管理员可批准或拒绝。重复申请、自审、过期、版本变化和重复审批均会被拒绝。保留声明不代表剩余权限均可执行，仍须核对角色、身份和运行策略。
+
+最后一项权限应走绑定复核。涉及职责分离规则的权限须先评估联动影响，避免移除一项权限导致另一项解禁。现有管理员绑定写入接口仍需独立管控。
+
+### 135.2 执行和验证
+
+批准事务锁定目标绑定，删除指定权限，撤销该路由尚未撤销的任务委托，回读绑定并记录审计事件。操作保留其他权限、凭证及防护登记。重新打开工单可核实权限是否已重新声明。后续在线鉴权会取凭证与绑定权限的交集。已经执行的业务操作不受影响。后续重新授予权限前应评估旧凭证范围并按需轮换。
+
+上线前独立完成 IAM Flyway V28 迁移，部署更新的发布钩子。旧 V27 包仍可核验，新打包和示例钩子预检要求 V28。旧服务与新库的回退兼容性需在目标环境另行验证。

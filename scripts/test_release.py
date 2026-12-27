@@ -24,14 +24,14 @@ test ! -e "$(dirname "$0")/fail-$1" || ! grep -q 'v2.0.0' "$2/release.json"
 """)
         self.hook.chmod(0o700)
 
-    def make(self, version='v1.0.0', extra=None, corrupt=False):
+    def make(self, version='v1.0.0', extra=None, corrupt=False, schema=28):
         path = self.root/(version+'.zip')
         files = {n: b'release' for n in release.REQUIRED}
         if extra:
             files[extra] = b'invalid'
         meta = dict(version=version, gateway='a'*40, iam='b'*40,
                     issuer_origin='https://login.example.org', target='linux-amd64',
-                    iam_schema=27, files={k:release.digest(v) for k,v in files.items()})
+                    iam_schema=schema, files={k:release.digest(v) for k,v in files.items()})
         if corrupt:
             files['bin/gateway'] = b'changed'
         with zipfile.ZipFile(path,'x') as z:
@@ -122,3 +122,12 @@ test ! -e "$(dirname "$0")/fail-$1" || ! grep -q 'v2.0.0' "$2/release.json"
         (self.root/'current/release.json').write_text('{}')
         with self.assertRaisesRegex(ValueError, 'manifest'):
             release.switch(self.root, *bundle, self.hook)
+
+    def test_schema_upgrade(self):
+        legacy = release.verify(*self.make(schema=27))
+        self.assertEqual(legacy['iam_schema'],27)
+        with self.assertRaisesRegex(ValueError,'require IAM V28'):
+            release.pack(self.root,self.root,self.root/'new.zip',legacy)
+        self.assertEqual(release.verify(*self.make('v2.0.0'))['iam_schema'],28)
+        with self.assertRaisesRegex(ValueError,'incompatible target'):
+            release.verify(*self.make('v3.0.0',schema=29))
