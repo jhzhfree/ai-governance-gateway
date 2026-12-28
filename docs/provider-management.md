@@ -1,3 +1,5 @@
+> 数据库路由可启用[独立签名复核](provider-review.md)，覆盖初次发布、变更和回退。
+
 > 页面可录入与更新 API Key，见[加密凭证配置](provider-credentials.md)。
 
 # 真实供应商配置与 AI 网关使用

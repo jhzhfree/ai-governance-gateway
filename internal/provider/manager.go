@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"time"
 
@@ -47,6 +48,7 @@ type ConfigurationStatus struct {
 // Manager reads the database on every acquisition: no stale local cache or plaintext secret persistence.
 // Only deployment-bound OIDC principals can publish a platform-wide configuration.
 type Manager struct {
+	review        *reviewPolicy
 	approved      map[string]Model
 	deployment    Residency
 	pool          *pgxpool.Pool
@@ -184,19 +186,19 @@ func (m *Manager) Publish(ctx context.Context, p identity.Principal, expected in
 	if expected < 0 || expected >= MaxAmount {
 		return ErrConfigurationInvalid
 	}
-	getter, _, err := m.credentials(ctx, m.pool)
-	if err != nil {
-		return ErrCredentialStorageUnavailable
-	}
-	if _, err := m.catalog(cfg, getter); err != nil {
-		return ErrConfigurationInvalid
-	}
 	raw, err := json.Marshal(cfg)
 	if err != nil {
 		return ErrConfigurationInvalid
 	}
 	digest := sha256.Sum256(raw)
-	return pgx.BeginFunc(ctx, m.pool, func(tx pgx.Tx) error {
+	var receipt approvalReceipt
+	if m.review != nil {
+		receipt, err = m.review.verify(expected, raw)
+		if err != nil {
+			return err
+		}
+	}
+	err = pgx.BeginFunc(ctx, m.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(817349160125)`); err != nil {
 			return err
 		}
@@ -208,12 +210,36 @@ func (m *Manager) Publish(ctx context.Context, p identity.Principal, expected in
 		if revision != expected {
 			return ErrConfigurationConflict
 		}
+		// Serialize approval and credential checks with rotations, including initial provisioning.
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(817349160126)`); err != nil {
+			return err
+		}
+		getter, _, err := m.credentials(ctx, tx)
+		if err != nil {
+			return ErrCredentialStorageUnavailable
+		}
+		if _, err = m.catalog(cfg, getter); err != nil {
+			return ErrConfigurationInvalid
+		}
+		if m.review != nil {
+			var now time.Time
+			if err := tx.QueryRow(ctx, "SELECT clock_timestamp()").Scan(&now); err != nil {
+				return err
+			}
+			if !now.Before(receipt.expires) {
+				return ErrConfigurationInvalid
+			}
+		}
 		if _, err := tx.Exec(ctx, `INSERT INTO provider_configuration(singleton,revision,configuration) VALUES(true,$1,$2) ON CONFLICT(singleton) DO UPDATE SET revision=EXCLUDED.revision,configuration=EXCLUDED.configuration,updated_at=now()`, revision+1, raw); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO provider_configuration_events(revision,actor_issuer,actor_subject,digest,configuration) VALUES($1,$2,$3,$4,$5)`, revision+1, p.Issuer, p.Subject, digest[:], raw)
 		return err
 	})
+	if err == nil && m.review != nil {
+		log.Printf("event=provider_review_applied scope=%s revision=%d ticket=%s reviewer_sha256=%x review_sha256=%x configuration_sha256=%x", m.review.scope, expected+1, receipt.ticket, sha256.Sum256(m.review.key), receipt.digest, digest)
+	}
+	return err
 }
 
 // ModelsIn reuses a control transaction's connection instead of acquiring a

@@ -639,7 +639,7 @@ export interface paths {
         get: operations["getProviderConfiguration"];
         /**
          * publishProviderConfiguration
-         * @description Platform supplier configuration; credentials are deployment-injected and never returned. Publishing requires the explicitly configured platform OIDC principal.
+         * @description Platform supplier configuration; credentials are deployment-injected and never returned. Publishing requires the explicitly configured platform OIDC principal. When signed review is enabled the host must also hold an unexpired independent approval for this deployment, expected revision and complete target configuration. Invalid or missing approval returns 400.
          */
         put: operations["publishProviderConfiguration"];
         post?: never;

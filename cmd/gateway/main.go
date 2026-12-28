@@ -37,6 +37,7 @@ import (
 )
 
 type config struct {
+	reviewScope, reviewKey, reviewDir             string
 	authMode                                      string
 	database, issuer, audience, upstream, listen  string
 	providerConfig, approvedProviders, liteSocket string
@@ -46,6 +47,11 @@ type config struct {
 }
 
 func (c config) validate() error {
+	if c.reviewScope != "" || c.reviewKey != "" || c.reviewDir != "" {
+		if c.reviewScope == "" || c.reviewKey == "" || c.reviewDir == "" || c.mockOnly || c.providerConfig != "" {
+			return errors.New("signed review requires scope, key and directory in database routing mode")
+		}
+	}
 	if c.liteSocket != "" && c.providerConfig == "" {
 		return errors.New("LiteLLM requires an explicit static provider inventory")
 	}
@@ -133,6 +139,12 @@ func run(ctx context.Context, c config) error {
 			manager, err = manager.WithApproval(approved)
 			if err != nil {
 				return err
+			}
+		}
+		if c.reviewScope != "" {
+			manager, err = manager.WithSignedReview(c.reviewScope, c.reviewKey, c.reviewDir)
+			if err != nil {
+				return errors.New("invalid provider review policy")
 			}
 		}
 		providers = manager
@@ -289,6 +301,9 @@ func main() {
 	flag.BoolVar(&c.initSchema, "init-schema", false, "deprecated alias for --migrate; includes legacy schema validation")
 	flag.BoolVar(&c.mockOnly, "mock-only", false, "test-only mock service; additionally requires AIGW_TEST_MODE=1")
 	flag.StringVar(&c.liteSocket, "litellm-socket", "", "opt-in local SDK bridge for registered static routes only")
+	flag.StringVar(&c.reviewScope, "provider-review-scope", "", "unique deployment scope for signed publications")
+	flag.StringVar(&c.reviewKey, "provider-review-key", "", "absolute path to independent Ed25519 public key PEM")
+	flag.StringVar(&c.reviewDir, "provider-review-dir", "", "absolute directory of signed route reviews")
 	flag.StringVar(&c.approvedProviders, "approved-providers", "", "pin database routes to a reviewed mainland provider configuration")
 	flag.StringVar(&c.providerConfig, "providers", "", "explicit mainland provider configuration file; mutually exclusive with --mock-only")
 	flag.StringVar(&c.webDir, "web-dir", "web/dist", "built console assets directory")
