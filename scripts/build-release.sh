@@ -22,6 +22,8 @@ git -C "$iam" archive "$iam_sha" | tar -xf - -C "$work/iam"
   test "$(go env GOOS)-$(go env GOARCH)" = linux-amd64
   test "$(go env GOVERSION)" = "go$(cat .go-version)"
   python3 -m unittest discover -s scripts -p 'test_*.py'
+  promtool check rules deploy/monitoring/supplier.rules.yml
+  promtool test rules deploy/monitoring/supplier.test.yml
   if [[ -z "${LITELLM_LAB_PYTHON:-}" ]]; then
     python3 -m venv "$work/sdk"
     export LITELLM_LAB_PYTHON="$work/sdk/bin/python"

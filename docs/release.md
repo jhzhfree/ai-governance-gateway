@@ -1,4 +1,4 @@
-# V5.33 双仓发版与回退手册
+# V5.34 双仓发版与回退手册
 
 ## 124. 联合发布候选包
 
@@ -6,7 +6,7 @@
 
 网关脚本 scripts/build-release.sh 将两个干净仓库的 HEAD 固定为完整提交号，从 Git 归档构建 Linux amd64 版本。构建机使用 Go 1.27.3、Node 24、JDK 21、Maven 3.9、Python 3.12、Docker 和 Playwright Chromium。IAM_TEST_JDBC 必须指向独立的 PostgreSQL 测试库，网关测试默认创建一次性容器。不要使用生产连接。VITE_KEYCLOAK_URL 传入目标环境的 HTTPS Keycloak 源地址，不含路径、查询串和尾斜杠。身份入口编译进控制台，换环境须重建。
 
-在网关目录先在虚拟环境执行 python3 -m pip install -r ../agent-iam/connectors/requirements.txt，再执行 bash scripts/build-release.sh v5.33.0-rc.1 ../agent-iam /tmp/release.zip。输出路径须为新文件。CI 可在工作流进入默认分支后手动运行 Build reviewed release candidate，指定受信任分支、版本号、已评审的 IAM 提交号和 Keycloak 源地址。私有 IAM 仓库需为 IAM_READ_TOKEN 设置仅该库内容读取权限。工作流只上传制品，不创建标签、不向生产主机推送。
+在网关目录先在虚拟环境执行 python3 -m pip install -r ../agent-iam/connectors/requirements.txt，再执行 bash scripts/build-release.sh v5.34.0-rc.1 ../agent-iam /tmp/release.zip。输出路径须为新文件。CI 可在工作流进入默认分支后手动运行 Build reviewed release candidate，指定受信任分支、版本号、已评审的 IAM 提交号和 Keycloak 源地址。私有 IAM 仓库需为 IAM_READ_TOKEN 设置仅该库内容读取权限。工作流只上传制品，不创建标签、不向生产主机推送。
 
 |交付项|内容|放行条件|
 |---|---|---|
@@ -370,3 +370,11 @@ V5.32 沿用三家国内供应商固定地址，在现有供应商配置中登�
 ### 145.1 V5.34 独立复核
 
 启用签名复核时，平台管理员发布前需要独立签名人的批件。按[复核手册](provider-review.md)统一配置所有写节点。验收时覆盖跨环境、失效、错误签名、旧版本重放、替换目标和回退。保存审批工单、签名批件、发布审计及业务端切换记录。该能力不自动转发至其他供应商。
+
+## 146. V5.34 RC1 联合交付
+
+### 146.1 构建和验收
+
+构建机需在 PATH 中提供 promtool（实验室使用 2.53.3）。构建会校验两条供应商告警规则并运行时序测试。自 v5.34.0-rc.1 起，校验器要求联合包同时包含完整的适配服务文件、独立复核工具、监控规则与测试、两份操作说明。旧版校验器不认识新增路径，请先更新发布工具，再验证新旧候选包并演练回退。
+
+核验外部批准的 SHA-256 后，按包内 docs/provider-review.md 在独立复核环境使用 ops/prepare-provider-review.py。按 docs/monitoring.md 在 ops/monitoring 下执行规则测试。候选包不含私钥、签名批件或生产通知地址。启用时逐节点确认公钥、部署标识和复核目录一致。验收须覆盖过期批件、旧版本重放、审批回退、熔断及恢复通知、成本报表分币种对账。实验室身份域和模拟供应商仅用于联调，生产需使用实际身份入口重建并留存独立验收证据。

@@ -59,7 +59,7 @@ sum(rate(aigw_gateway_requests_total[5m]))
 2. 在源码目录检查规则，按需调整 job 名称及配套测试。将 `supplier.rules.yml` 复制到监控主机，将其路径加入 Prometheus 的 rule_files，执行配置检查后重载。测试文件无需部署。
 
 ```sh
-cd deploy/monitoring
+cd deploy/monitoring  # 联合包使用 ops/monitoring
 promtool check rules supplier.rules.yml
 promtool test rules supplier.test.yml
 ```

@@ -16,6 +16,13 @@ REQUIRED = BINS | {'iam/control-plane.jar', 'iam/web/index.html', 'web/dist/inde
                    'connectors/coverage_watch.py', 'connectors/asset_sync.py',
                    'connectors/workflow_inventory.py', 'ops/fleet_status.py', 'ops/rollout.py'}
 BRIDGE = {'ops/litellm_bridge.py', 'ops/litellm-lab-requirements.txt'}
+SUPPLIER_OPS = {
+    'ops/prepare-provider-review.py': 'scripts/prepare-provider-review.py',
+    'ops/monitoring/supplier.rules.yml': 'deploy/monitoring/supplier.rules.yml',
+    'ops/monitoring/supplier.test.yml': 'deploy/monitoring/supplier.test.yml',
+    'docs/provider-review.md': 'docs/provider-review.md',
+    'docs/monitoring.md': 'docs/monitoring.md',
+}
 INDEX = 'release.json'
 
 
@@ -56,6 +63,7 @@ def pack(gateway, iam, output, meta):
     jar, = (iam/'control-plane/target').glob('control-plane-*.jar')
     files['iam/control-plane.jar'] = jar
     check_migrations(jar, meta["iam_schema"])
+    files.update({name: gateway/source for name, source in SUPPLIER_OPS.items()})
     for name in REQUIRED | BRIDGE:
         if name.startswith('connectors/'):
             files[name] = iam/name
@@ -98,8 +106,12 @@ def verify(path, checksum, target=None):
             require(REQUIRED <= set(names) == set(manifest['files']) | {INDEX}, 'file list mismatch')
             # Older bundles have neither optional adapter file.
             require(not BRIDGE.intersection(names) or BRIDGE.issubset(names), 'incomplete adapter')
+            version = tuple(map(int, manifest['version'][1:].split('-')[0].split('.')))
+            if version >= (5, 34, 0) or SUPPLIER_OPS.keys() & set(names):
+                require(SUPPLIER_OPS.keys() <= set(names), 'incomplete supplier operations kit')
+                require(BRIDGE.issubset(names), 'missing adapter')
             for name in names:
-                require(name in REQUIRED or name in BRIDGE or name == INDEX or re.fullmatch(
+                require(name in REQUIRED or name in SUPPLIER_OPS or name in BRIDGE or name == INDEX or re.fullmatch(
                     r'(web/dist|iam/web)/assets/[\w.-]+\.(js|css|svg|woff2|png)', name), 'unexpected path')
                 data = archive.read(name)
                 if name != INDEX:

@@ -21,7 +21,7 @@
 
 ```sh
 umask 077
-python3 /opt/aigw/scripts/prepare-provider-review.py target.json \
+python3 /opt/aigw/ops/prepare-provider-review.py target.json \
   --scope cn-prod --revision 7 --ticket CHG-42 --minutes 30
 # 签名前逐项复核 7.review 的首行及完整配置
 openssl pkeyutl -sign -inkey signer.pem -rawin -in 7.review -out 7.review.sig

@@ -66,6 +66,14 @@ test ! -e "$(dirname "$0")/fail-$1" || ! grep -q 'v2.0.0' "$2/release.json"
                 release.rehearse(*self.make('v1.2.0'))
             run.assert_not_called()
 
+    def test_supplier_kit_required_and_legacy_compatible(self):
+        release.verify(*self.make('v5.33.0-rc.1'))
+        for version in ('v5.34.0-rc.1', 'v5.34.0', 'v6.0.0'):
+            with self.assertRaisesRegex(ValueError, 'incomplete supplier operations kit'):
+                release.verify(*self.make(version))
+        with self.assertRaisesRegex(ValueError, 'incomplete supplier operations kit'):
+            release.verify(*self.make(extra='ops/prepare-provider-review.py'))
+
     def test_partial_bridge_rejected(self):
         with self.assertRaisesRegex(ValueError, 'incomplete adapter'):
             release.verify(*self.make(extra='ops/litellm_bridge.py'))
