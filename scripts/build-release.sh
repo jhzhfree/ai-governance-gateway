@@ -26,10 +26,11 @@ git -C "$iam" archive "$iam_sha" | tar -xf - -C "$work/iam"
   if grep -Eq -- '--- SKIP:' "$work/verify.log"; then echo 'Skipped tests' >&2; exit 1; fi
   mkdir -p bin
   CGO_ENABLED=0 go build -buildvcs=false -trimpath -mod=readonly -o bin/ ./cmd/{gateway,guardrails,migrate,aigw}
-  bash scripts/test-release-binaries.sh "$PWD/bin"
 )
 bash "$work/iam/deploy/build-release.sh"
+bash "$work/gateway/scripts/test-release-binaries.sh" "$work/gateway/bin" "$work"/iam/control-plane/target/control-plane-*.jar
 bash "$work/iam/deploy/verify-console.sh" "$work/gateway"
+bash "$work/iam/tests/nginx-health.sh"
 (
   unset LAB_AKB_DIR LAB_OCTOP LAB_GROUP_UI LAB_EAC_ORIGIN LAB_EAC_TOKEN LAB_EAC_SEED
   GOFLAGS="-buildvcs=false" GATEWAY_DIR="$work/gateway" bash "$work/iam/tests/run-keycloak-proxy.sh"

@@ -42,3 +42,35 @@ class ProductionHook(unittest.TestCase):
     def test_valid_origins_reach_coverage_gate(self):
         for host in ['iam.corp.internal:8443', '10.10.1.9', 'sso.example.org.corp.internal']:
             self.check('https://'+host, 'COVERAGE_PLAN_DIR', self.digest)
+
+    def test_health_requires_both_consoles_and_iam_status(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            candidate = root/(self.digest+'-candidate')
+            for directory, content in [('iam/web', 'iam'), ('web/dist', 'gateway')]:
+                (candidate/directory).mkdir(parents=True)
+                (candidate/directory/'index.html').write_text(content)
+            (root/'coverage_watch.py').write_text('print("inventory reached")')
+            (root/'systemctl').write_text('#!/bin/bash\nexit 0\n')
+            (root/'curl').write_text('''#!/bin/bash
+while [[ "$1" != -o ]]; do shift; done
+case "${!#}" in
+  https://iam/health) printf '%s' "$STATUS" >"$2" ;;
+  https://iam/) printf '%s' "$IAM" >"$2" ;;
+  https://gw/) printf '%s' "$GW" >"$2" ;;
+  *) exit 1 ;;
+esac
+printf 200
+''')
+            for cmd in ['systemctl', 'curl']:
+                (root/cmd).chmod(0o700)
+            env = dict(PATH=tmp+':/usr/bin:/bin', IAM_WEB_ORIGIN='https://iam',
+                       GATEWAY_WEB_ORIGIN='https://gw', COVERAGE_CHECKER_DIR=tmp,
+                       INVENTORY_CONFIG='unused', COVERAGE_PLAN_DIR=tmp,
+                       STATUS='{"status":"UP"}', IAM='iam', GW='gateway')
+            for change in [{}, {'IAM':'stale'}, {'GW':'stale'}, {'STATUS':'{"status":"DOWN"}'}]:
+                with self.subTest(change=change):
+                    result = subprocess.run(['bash', self.hook, 'health', candidate],
+                                            env=env | change, capture_output=True, text=True, timeout=5)
+                    self.assertEqual(result.returncode == 0, not change, result.stderr)
+                    self.assertEqual('inventory reached' in result.stdout, not change)

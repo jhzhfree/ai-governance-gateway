@@ -262,6 +262,19 @@ def switch(root, bundle, checksum, hook):
         return manifest
 
 
+def rehearse(bundle, checksum):
+    """Execute only a trusted, reviewed candidate in an isolated build environment."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        manifest = verify(bundle, checksum, root)
+        require(manifest['iam_schema'] == 28, 'rehearsal requires IAM V28')
+        jar = root/'iam/control-plane.jar'
+        check_migrations(jar, 28)
+        subprocess.run(['bash', Path(__file__).resolve().with_name('test-release-binaries.sh'),
+                        root/'bin', jar], check=True)
+        return manifest
+
+
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     actions = cli.add_subparsers(dest='cmd', required=True)
@@ -273,11 +286,11 @@ def main():
     sub = actions.add_parser('recover')
     sub.add_argument('root', type=Path)
     sub.add_argument('hook', type=Path)
-    for cmd in ['verify','activate','adopt']:
+    for cmd in ['verify','activate','adopt','rehearse']:
         sub = actions.add_parser(cmd)
         sub.add_argument('bundle', type=Path)
         sub.add_argument('sha256')
-        if cmd!='verify':
+        if cmd in ('activate','adopt'):
             sub.add_argument('root', type=Path)
         if cmd=='activate':
             sub.add_argument('hook', type=Path)
@@ -290,6 +303,8 @@ def main():
         recover(args.root,args.hook)
     elif args.cmd=='adopt':
         adopt(args.root,args.bundle,args.sha256)
+    elif args.cmd=='rehearse':
+        print(rehearse(args.bundle,args.sha256)['version'], args.sha256)
     elif args.cmd=='verify':
         print(json.dumps(verify(args.bundle,args.sha256),indent=2))
     else:

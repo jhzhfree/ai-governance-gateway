@@ -89,15 +89,17 @@ PY
     for unit in "${units[@]}"; do systemctl is-active --quiet "$unit"; done
     response=$(mktemp)
     trap 'rm -f "$response"' EXIT
-    for url in "$IAM_WEB_ORIGIN/health" "$GATEWAY_WEB_ORIGIN/"; do
-      code=$(curl --proto '=https' --silent --show-error --retry 8 --retry-connrefused --retry-delay 2 --retry-max-time 45 --max-time 10 -o "$response" -w '%{http_code}' "$url")
+    fetch_page() {
+      local code
+      code=$(curl --proto '=https' --silent --show-error --retry 5 --retry-connrefused --retry-delay 2 --retry-max-time 25 --max-time 10 -o "$response" -w '%{http_code}' "$1")
       test "$code" = 200
-      if [[ "$url" == "$IAM_WEB_ORIGIN/health" ]]; then
-        python3 -c 'import sys,json; sys.exit(json.load(sys.stdin).get("status")!="UP")' <"$response"
-      else
-        cmp "$response" "$candidate/web/dist/index.html"
-      fi
-    done
+    }
+    fetch_page "$IAM_WEB_ORIGIN/health"
+    python3 -c 'import sys,json; sys.exit(json.load(sys.stdin).get("status")!="UP")' <"$response"
+    fetch_page "$IAM_WEB_ORIGIN/"
+    cmp "$response" "$candidate/iam/web/index.html"
+    fetch_page "$GATEWAY_WEB_ORIGIN/"
+    cmp "$response" "$candidate/web/dist/index.html"
     plan=$(coverage_plan "$candidate")
     python3 -B "${COVERAGE_CHECKER_DIR:?required}/coverage_watch.py" "$INVENTORY_CONFIG" --required "$plan"
     ;;

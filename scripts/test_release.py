@@ -56,6 +56,16 @@ test ! -e "$(dirname "$0")/fail-$1" || ! grep -q 'v2.0.0' "$2/release.json"
         with self.assertRaises(ValueError):
             release.check_migrations(jar, 1)
 
+    def test_drill_checks_candidate_before_running(self):
+        with patch('release.subprocess.run') as run:
+            with self.assertRaises(ValueError):
+                release.rehearse(self.make()[0], '0'*64)
+            with self.assertRaises(ValueError):
+                release.rehearse(*self.make('v1.1.0', schema=27))
+            with self.assertRaises(zipfile.BadZipFile):
+                release.rehearse(*self.make('v1.2.0'))
+            run.assert_not_called()
+
     def test_integrity(self):
         with self.assertRaises(ValueError):
             release.verify(self.make()[0],'0'*64)
