@@ -1,3 +1,4 @@
+import { diagnosis } from '../operations/FailureGroups';
 import type { FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -184,6 +185,17 @@ export function RequestPanel({
                         ? new Date(detail.data.attempt.finished_at).toLocaleString('zh-CN')
                         : '未结束'}
                     </dd>
+                    {detail.data.attempt.outcome === 'failed' && (
+                      <>
+                        <dt>排查建议</dt>
+                        <dd>
+                          {diagnosis(
+                            detail.data.attempt.error_code,
+                            detail.data.attempt.upstream_status,
+                          )}
+                        </dd>
+                      </>
+                    )}
                     <dt>网关执行耗时</dt>
                     <dd>{duration(detail.data.attempt.duration_ms)}</dd>
                   </>

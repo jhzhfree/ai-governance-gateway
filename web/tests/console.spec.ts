@@ -279,6 +279,17 @@ test('mainland catalog authorizes three suppliers and preserves CNY accounting',
     async (route) => {
       const response = await route.fetch();
       const snapshot = await response.json();
+      snapshot.failures = [
+        {
+          provider: 'aliyun',
+          code: 'upstream_rejected',
+          status: 429,
+          count: 2,
+          request_id: requestID,
+          latest: snapshot.observed_at,
+        },
+      ];
+      snapshot.execution_hours[23].failed = 2;
       snapshot.models.find((m: { provider: string }) => m.provider === 'aliyun').failures = 4;
       await route.fulfill({ response, json: snapshot });
     },
@@ -301,6 +312,15 @@ test('mainland catalog authorizes three suppliers and preserves CNY accounting',
   await overview.getByRole('button', { name: /查看请求统计/ }).click();
   await expect(page.getByRole('heading', { name: '当前实例 HTTP 观测' })).toBeFocused();
   await expect(page.getByText(/请求量：3/)).toBeVisible();
+  const failures = page.getByRole('region', { name: '失败原因分析' });
+  await expect(failures.getByText(/核对上游配额/)).toBeVisible();
+  await failures.screenshot({ path: '/tmp/aigw-fail535.png' });
+  await failures.getByRole('button', { name: /核查最近请求/ }).click();
+  await expect(page.getByLabel('执行结果', { exact: true })).toHaveValue('failed');
+  await expect(
+    page.getByRole('region', { name: '调用账本详情' }).getByText(requestID, { exact: true }),
+  ).toBeVisible();
+  await page.goBack();
   await page.reload();
   await expect(circuits.getByRole('cell', { name: '正常放行', exact: true })).toHaveCount(3);
   const trend = page.getByRole('region', { name: '跨实例执行趋势' });

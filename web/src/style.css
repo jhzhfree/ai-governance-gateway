@@ -1651,3 +1651,23 @@ fieldset.model-selection {
     grid-template-columns: repeat(2, 1fr);
   }
 }
+.failure-group {
+  display: grid;
+  grid-template-columns: 1fr 1.3fr auto;
+  gap: 12px;
+  align-items: center;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.failure-group b {
+  color: #963c22;
+}
+@media (max-width: 680px) {
+  .failure-group {
+    grid-template-columns: 1fr;
+  }
+  .failure-group button {
+    justify-self: start;
+  }
+}

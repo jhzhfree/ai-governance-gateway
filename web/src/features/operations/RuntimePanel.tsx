@@ -1,3 +1,4 @@
+import { FailureGroups } from './FailureGroups';
 import { ExecutionTrend } from './ExecutionTrend';
 import { OperationsOverview } from './OperationsOverview';
 import { bounds } from './latency';
@@ -19,7 +20,7 @@ export function RuntimePanel({
   identity,
   projectPath,
 }: {
-  inspect: (outcome: string) => void;
+  inspect: (outcome: string, request?: string) => void;
   identity: string[];
   projectPath: string;
 }) {
@@ -70,6 +71,7 @@ export function RuntimePanel({
             }}
           />
           <ExecutionTrend hours={data.execution_hours} inspect={inspect} />
+          <FailureGroups data={data} inspect={inspect} />
           <div className="route-tools">
             <label>
               供应商筛选{' '}

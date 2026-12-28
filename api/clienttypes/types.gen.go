@@ -1063,6 +1063,16 @@ type ExecutionHour struct {
 	Unfinished int64     `json:"unfinished"`
 }
 
+// FailureGroup defines model for FailureGroup.
+type FailureGroup struct {
+	Code      string    `json:"code"`
+	Count     int64     `json:"count"`
+	Latest    time.Time `json:"latest"`
+	Provider  string    `json:"provider"`
+	RequestId string    `json:"request_id"`
+	Status    *int      `json:"status"`
+}
+
 // HTTPCounters defines model for HTTPCounters.
 type HTTPCounters struct {
 	// Buckets Cumulative latency counts <=100,500,1000,5000,30000,120000 ms. HTTP semantics; SSE errors may retain HTTP 200.
@@ -1688,6 +1698,9 @@ type RouteStatusState string
 type Runtime struct {
 	// ExecutionHours Project ledger attempts across instances by UTC reservation hour, oldest first including the partial current hour. Excludes pre-attempt denials.
 	ExecutionHours []ExecutionHour `json:"execution_hours"`
+
+	// Failures Top failed execution groups in execution_hours by provider, error code and upstream HTTP status. Sample is the latest ledger entry in the group.
+	Failures []FailureGroup `json:"failures"`
 
 	// HeldAmount All periods combined in the project currency, smallest ledger unit; not a refundable amount.
 	HeldAmount string `json:"held_amount"`

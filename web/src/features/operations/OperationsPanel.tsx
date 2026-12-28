@@ -14,7 +14,7 @@ export function OperationsPanel({
   csrf,
   currency,
 }: {
-  inspect: (outcome: string) => void;
+  inspect: (outcome: string, request?: string) => void;
   identity: string[];
   projectPath: string;
   canManage: boolean;

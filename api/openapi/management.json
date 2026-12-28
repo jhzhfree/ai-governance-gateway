@@ -12821,6 +12821,44 @@
         },
         "additionalProperties": false
       },
+      "FailureGroup": {
+        "type": "object",
+        "required": [
+          "provider",
+          "code",
+          "status",
+          "count",
+          "request_id",
+          "latest"
+        ],
+        "properties": {
+          "provider": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 100,
+            "maximum": 599
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "latest": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
       "Runtime": {
         "type": "object",
         "required": [
@@ -12830,7 +12868,8 @@
           "held_amount",
           "unfinished_executions",
           "instance",
-          "execution_hours"
+          "execution_hours",
+          "failures"
         ],
         "properties": {
           "observed_at": {
@@ -12874,6 +12913,14 @@
             "maxItems": 24,
             "items": {
               "$ref": "#/components/schemas/ExecutionHour"
+            }
+          },
+          "failures": {
+            "type": "array",
+            "description": "Top failed execution groups in execution_hours by provider, error code and upstream HTTP status. Sample is the latest ledger entry in the group.",
+            "maxItems": 8,
+            "items": {
+              "$ref": "#/components/schemas/FailureGroup"
             }
           }
         }

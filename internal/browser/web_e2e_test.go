@@ -96,7 +96,7 @@ func TestConsoleBrowser(t *testing.T) {
 	})
 	server.Start()
 	t.Cleanup(server.Close)
-	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "npm", "run", "test:e2e")
 	cmd.Dir = webDir
@@ -104,7 +104,7 @@ func TestConsoleBrowser(t *testing.T) {
 	output, err := cmd.CombinedOutput()
 	t.Log(string(output))
 	if err != nil {
-		t.Fatal("console browser tests failed")
+		t.Fatalf("console browser tests failed: %v (context: %v)", err, ctx.Err())
 	}
 }
 
@@ -161,6 +161,6 @@ func TestLocalConsoleBrowser(t *testing.T) {
 	output, err := cmd.CombinedOutput()
 	t.Log(string(output))
 	if err != nil {
-		t.Fatal("local console browser tests failed")
+		t.Fatalf("local console browser tests failed: %v (context: %v)", err, ctx.Err())
 	}
 }

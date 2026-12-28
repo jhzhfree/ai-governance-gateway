@@ -48,6 +48,14 @@ func TestSupplierIsolationRecoveryAndRuntimePermissions(t *testing.T) {
 		}
 		failures += h.Failed
 	}
+	if initial.Failures == nil || len(initial.Failures) != 0 || len(report.Failures) != 1 {
+		t.Fatalf("unexpected groups: %+v", report.Failures)
+	}
+	g := report.Failures[0]
+	if g.Count != 5 || g.Provider != "aliyun" || g.Code != "upstream_rejected" || g.Status == nil || *g.Status != 503 || g.RequestID == "" || g.Latest.After(report.ObservedAt) {
+		t.Fatalf("bad failure sample %+v", g)
+	}
+	f.request(f.token("alice"), "GET", projectPath(o, p)+"/requests/"+g.RequestID, nil, 200)
 	if failures != 5 {
 		t.Fatalf("got %d failures, expected five attempts and no circuit refusal", failures)
 	}

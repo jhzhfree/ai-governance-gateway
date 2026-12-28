@@ -2128,6 +2128,16 @@ export interface components {
             /** Format: int64 */
             unfinished: number;
         };
+        FailureGroup: {
+            provider: string;
+            code: string;
+            status: number | null;
+            /** Format: int64 */
+            count: number;
+            request_id: string;
+            /** Format: date-time */
+            latest: string;
+        };
         Runtime: {
             /** Format: date-time */
             observed_at: string;
@@ -2142,6 +2152,8 @@ export interface components {
             instance: components["schemas"]["InstanceMetrics"] | null;
             /** @description Project ledger attempts across instances by UTC reservation hour, oldest first including the partial current hour. Excludes pre-attempt denials. */
             execution_hours: components["schemas"]["ExecutionHour"][];
+            /** @description Top failed execution groups in execution_hours by provider, error code and upstream HTTP status. Sample is the latest ledger entry in the group. */
+            failures: components["schemas"]["FailureGroup"][];
         };
         BillingActor: {
             issuer: string;

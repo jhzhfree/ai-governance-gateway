@@ -26,7 +26,17 @@ type ExecutionHour struct {
 	Unfinished int64     `json:"unfinished"`
 }
 
+type FailureGroup struct {
+	Provider  string    `json:"provider"`
+	Code      string    `json:"code"`
+	Status    *int      `json:"status"`
+	Count     int64     `json:"count"`
+	RequestID string    `json:"request_id"`
+	Latest    time.Time `json:"latest"`
+}
+
 type Runtime struct {
+	Failures             []FailureGroup    `json:"failures"`
 	ExecutionHours       [24]ExecutionHour `json:"execution_hours"`
 	ObservedAt           time.Time         `json:"observed_at"`
 	Models               []RouteStatus     `json:"models"`
@@ -80,6 +90,15 @@ func (s *Store) Runtime(ctx context.Context, p identity.Principal, org, project 
 		if err := readExecutionHours(ctx, tx, org, project, &v); err != nil {
 			return err
 		}
+		v.Failures = []FailureGroup{}
+		for _, h := range v.ExecutionHours {
+			if h.Failed > 0 {
+				if err := readFailureGroups(ctx, tx, org, project, &v); err != nil {
+					return err
+				}
+				break
+			}
+		}
 		return tx.QueryRow(ctx, `SELECT count(*) FILTER(WHERE r.state IN ('reserved','dispatched','uncertain')),COALESCE(sum(r.reserved) FILTER(WHERE r.state IN ('reserved','dispatched','uncertain')),0)::text,count(*) FILTER(WHERE a.outcome='unfinished') FROM budget_reservations r LEFT JOIN inference_attempts a USING(request_id) WHERE r.organization_id=$1 AND r.project_id=$2`, org, project).Scan(&v.OpenHolds, &v.HeldAmount, &v.UnfinishedExecutions)
 	})
 	return
@@ -111,6 +130,33 @@ func readExecutionHours(ctx context.Context, tx pgx.Tx, org, project string, v *
 		}
 		h.Start = h.Start.UTC()
 		v.ExecutionHours[int(h.Start.Sub(start)/time.Hour)] = h
+	}
+	return rows.Err()
+}
+
+// Rank failed attempts in the same repeatable-read snapshot and time window.
+// Pick a stable sample per group without accumulating arrays of request IDs.
+func readFailureGroups(ctx context.Context, tx pgx.Tx, org, project string, v *Runtime) error {
+	rows, err := tx.Query(ctx, `WITH ranked AS (
+ SELECT a.provider,a.error_code,a.upstream_status,r.request_id,r.created_at,
+ count(*) OVER g AS hits,
+ row_number() OVER (g ORDER BY r.created_at DESC,r.request_id DESC) AS rn
+ FROM budget_reservations r JOIN inference_attempts a USING(request_id)
+ WHERE r.organization_id=$1 AND r.project_id=$2 AND r.created_at >= $3 AND r.created_at < $4 AND a.outcome='failed'
+ WINDOW g AS (PARTITION BY a.provider,a.error_code,a.upstream_status)
+ )
+ SELECT provider,error_code,upstream_status,hits,request_id,created_at
+ FROM ranked WHERE rn=1 ORDER BY hits DESC,created_at DESC,request_id DESC LIMIT 8`, org, project, v.ExecutionHours[0].Start, v.ObservedAt)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var g FailureGroup
+		if err := rows.Scan(&g.Provider, &g.Code, &g.Status, &g.Count, &g.RequestID, &g.Latest); err != nil {
+			return err
+		}
+		v.Failures = append(v.Failures, g)
 	}
 	return rows.Err()
 }
