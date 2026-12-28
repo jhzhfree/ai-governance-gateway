@@ -1412,3 +1412,43 @@ fieldset.model-selection {
 .route-failure meter {
   width: 68px;
 }
+.cost-breakdown {
+  min-width: 0;
+  margin: 20px 0 30px;
+  padding: 16px;
+  background: #f6faf9;
+  border: 1px solid #d8e9e4;
+  border-radius: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.cost-breakdown .panel-heading {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.cost-breakdown h3 {
+  margin: 0;
+}
+.cost-breakdown tfoot td,
+.cost-breakdown tfoot th {
+  background: #e4f2ed;
+  color: #154e40;
+  font-weight: 600;
+}
+.cost-share {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+.cost-share > span {
+  display: block;
+  width: 100px;
+  height: 8px;
+  background: #d9e5e2;
+  border-radius: 5px;
+}
+.cost-share i {
+  display: block;
+  height: 100%;
+  background: #16735c;
+  border-radius: 5px;
+}

@@ -1,3 +1,4 @@
+import { breakdown } from '../src/features/operations/costSummary';
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
@@ -830,6 +831,13 @@ test('cost report reads real ledger, exports audited CSV and fits mobile', async
     table.getByRole('cell', { name: 'aliyun/fixture / aliyun', exact: true }),
   ).toBeVisible();
   await expect(table.getByRole('cell', { name: 'CNY_MICRO', exact: true })).toBeVisible();
+  const ranking = page.getByRole('region', { name: 'CNY_MICRO 成本排名' });
+  await expect(ranking.getByRole('rowheader', { name: 'aliyun', exact: true })).toBeVisible();
+  await expect(ranking.getByText('100.00%', { exact: true })).toBeVisible();
+  await page.getByRole('combobox', { name: '分析维度' }).selectOption('model');
+  await expect(
+    ranking.getByRole('rowheader', { name: 'aliyun/fixture', exact: true }),
+  ).toBeVisible();
   const now = new Date();
   const from = now.toISOString().slice(0, 10);
   now.setUTCDate(now.getUTCDate() + 1);
@@ -1401,4 +1409,32 @@ test('release plan and local canary evidence', async ({ page }) => {
   record.plan.change = 'other';
   await load();
   await expect(page.getByText('计划指纹不一致。')).toBeVisible();
+});
+
+test('cost ranking retains exact integers, separates currencies and excludes holds from shares', () => {
+  const base = {
+    currency: 'CNY_MICRO',
+    provider: 'one',
+    model: 'one/a',
+    settled_amount: '9007199254740993',
+    estimated_amount: '4',
+    open_reserved: '8',
+  };
+  const rows = [
+    base,
+    { ...base, model: 'one/b', settled_amount: '1' },
+    { ...base, provider: null, model: null, settled_amount: '9007199254740993' },
+    { ...base, currency: 'MOCK', settled_amount: '0' },
+  ];
+  const [cny, mock] = breakdown(rows, 'provider');
+  expect(cny.total).toEqual({ settled: 18014398509481987n, estimated: 12n, held: 24n });
+  expect(cny.items[0]).toMatchObject({
+    name: 'one',
+    settled: 9007199254740994n,
+    basisPoints: 5000,
+  });
+  expect(cny.items[1].name).toBeNull();
+  expect(mock.items[0].basisPoints).toBeNull();
+  expect(breakdown(rows, 'model')[0].items).toHaveLength(3);
+  expect(breakdown([], 'model')).toEqual([]);
 });

@@ -1,3 +1,4 @@
+import { CostBreakdown } from './CostBreakdown';
 import { useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Button } from 'tdesign-react';
@@ -184,6 +185,7 @@ export function CostReportPanel({
             usage 的请求不计入已知 token
             合计；未知归属表示未留下执行记录。鉴权或预算拒绝且未占额的请求不在本报表中。
           </p>
+          <CostBreakdown rows={query.data.rows} />
           <div className="table-scroll" role="region" aria-label="成本明细表" tabIndex={0}>
             <table>
               <thead>

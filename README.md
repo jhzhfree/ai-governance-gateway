@@ -1,5 +1,7 @@
 # ai-governance-gateway
 
+[V5.34 开发中 · 成本构成](docs/release.md#143-供应商与模型成本构成) · 按币种查看供应商和模型的结算排名与占比。
+
 [V5.34 开发中 · 供应商故障预警](docs/release.md#142-供应商故障预警) · 项目授权路由的共享故障计数与异常筛选。
 
 [V5.33 本机 LiteLLM 适配](docs/litellm-bridge.md) · 可选启用，核对供应商原始用量。
