@@ -2116,6 +2116,18 @@ export interface components {
             tracked: boolean;
             counters: components["schemas"]["HTTPCounters"];
         };
+        ExecutionHour: {
+            /** Format: date-time */
+            start: string;
+            /** Format: int64 */
+            completed: number;
+            /** Format: int64 */
+            failed: number;
+            /** Format: int64 */
+            canceled: number;
+            /** Format: int64 */
+            unfinished: number;
+        };
         Runtime: {
             /** Format: date-time */
             observed_at: string;
@@ -2128,6 +2140,8 @@ export interface components {
             unfinished_executions: number;
             /** @description Process-local HTTP counters; null if monitoring is unavailable. Restart resets counters. Not cluster totals. */
             instance: components["schemas"]["InstanceMetrics"] | null;
+            /** @description Project ledger attempts across instances by UTC reservation hour, oldest first including the partial current hour. Excludes pre-attempt denials. */
+            execution_hours: components["schemas"]["ExecutionHour"][];
         };
         BillingActor: {
             issuer: string;

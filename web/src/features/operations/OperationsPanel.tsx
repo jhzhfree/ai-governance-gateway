@@ -7,12 +7,14 @@ import { RuntimePanel } from './RuntimePanel';
 import { ErrorBox, Empty } from '../../shared/Feedback';
 
 export function OperationsPanel({
+  inspect,
   identity,
   projectPath,
   canManage,
   csrf,
   currency,
 }: {
+  inspect: (outcome: string) => void;
   identity: string[];
   projectPath: string;
   canManage: boolean;
@@ -66,7 +68,7 @@ export function OperationsPanel({
   const items = inspection.data?.pages.flatMap((page) => page.data) ?? [];
   return (
     <>
-      <RuntimePanel identity={identity} projectPath={projectPath} />
+      <RuntimePanel inspect={inspect} identity={identity} projectPath={projectPath} />
       {currency === 'CNY_MICRO' && (
         <BillingPanel
           identity={identity}

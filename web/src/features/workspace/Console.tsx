@@ -623,6 +623,9 @@ export function Console({ session }: { session: Session }) {
                   <>
                     {view === 'operations' && (
                       <OperationsPanel
+                        inspect={(outcome) =>
+                          choose({ org: orgID, project: projectID, view: 'requests', outcome })
+                        }
                         currency={organization?.currency ?? usage.data?.currency ?? ''}
                         key={projectPath}
                         identity={identity}

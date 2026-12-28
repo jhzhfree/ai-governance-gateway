@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/jhzhfree/ai-governance-gateway/internal/control"
 	"github.com/jhzhfree/ai-governance-gateway/internal/testutil"
@@ -40,6 +41,16 @@ func TestSupplierIsolationRecoveryAndRuntimePermissions(t *testing.T) {
 	if report.Models[0].State != "open" || report.OpenHolds != 5 || report.HeldAmount != "1440" || report.UnfinishedExecutions != 0 || report.Instance.Counters.Requests != 6 || report.Instance.Counters.Rejected != 1 {
 		t.Fatal("runtime failed to distinguish billing and circuit rejection")
 	}
+	var failures int64
+	for i, h := range report.ExecutionHours {
+		if !h.Start.Equal(report.ObservedAt.UTC().Truncate(time.Hour).Add(time.Duration(i-23)*time.Hour)) || h.Completed+h.Canceled+h.Unfinished != 0 {
+			t.Fatalf("bad execution hour %+v", h)
+		}
+		failures += h.Failed
+	}
+	if failures != 5 {
+		t.Fatalf("got %d failures, expected five attempts and no circuit refusal", failures)
+	}
 	fail.Store(false)
 	f.request(key.Secret, "POST", "/v1/chat/completions", realPayload("zhipu/fixture", false), 200)
 	if _, err := f.pool.Exec(context.Background(), `UPDATE supplier_circuits SET retry_at=clock_timestamp()-interval '1 second' WHERE state='open'`); err != nil {
@@ -47,6 +58,13 @@ func TestSupplierIsolationRecoveryAndRuntimePermissions(t *testing.T) {
 	}
 	f.request(key.Secret, "POST", "/v1/chat/completions", realPayload("aliyun/fixture", true), 200)
 	after := parse[control.Runtime](t, f.request(f.token("alice"), "GET", path, nil, 200))
+	var completed int64
+	for _, h := range after.ExecutionHours {
+		completed += h.Completed
+	}
+	if completed != 2 {
+		t.Fatalf("expected two completed attempts, got %d", completed)
+	}
 	if after.Models[0].State != "closed" || after.OpenHolds != 5 || calls.Load() != 7 {
 		t.Fatal("recovery rewrote uncertain budget or failed probe")
 	}

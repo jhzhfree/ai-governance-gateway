@@ -303,7 +303,20 @@ test('mainland catalog authorizes three suppliers and preserves CNY accounting',
   await expect(page.getByText(/请求量：3/)).toBeVisible();
   await page.reload();
   await expect(circuits.getByRole('cell', { name: '正常放行', exact: true })).toHaveCount(3);
-  await page.getByRole('button', { name: '调用账本', exact: true }).click();
+  const trend = page.getByRole('region', { name: '跨实例执行趋势' });
+  await expect(trend.getByRole('button', { name: /失败 0 次/ })).toHaveCount(24);
+  await trend.getByRole('button', { name: '完成 3', exact: true }).click();
+  await trend
+    .getByRole('button', { name: /完成 .* 次/ })
+    .first()
+    .click();
+  await expect(trend.getByRole('button', { name: /完成 .* 次/ }).first()).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await trend.screenshot({ path: '/tmp/aigw-trend535.png' });
+  await trend.getByRole('button', { name: /查看完成记录/ }).click();
+  await expect(page.getByLabel('执行结果', { exact: true })).toHaveValue('completed');
   await expect(page.locator('tbody tr')).toHaveCount(3);
   await page.getByLabel('执行结果', { exact: true }).selectOption('failed');
   await expect(page.getByText('暂无调用账本', { exact: true })).toBeVisible();

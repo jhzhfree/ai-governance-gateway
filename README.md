@@ -1,5 +1,7 @@
 # ai-governance-gateway
 
+[V5.35 开发中 · 跨实例执行趋势](docs/release.md#149-跨实例执行趋势) · 按小时核对项目执行结果，跳转调用账本。
+
 [V5.35 开发中 · 项目运营驾驶舱](docs/release.md#148-项目运营驾驶舱) · 异常路由、开放占额、实例错误率和 P95 耗时区间。
 
 [V5.35 开发中 · Go 推理 SDK](docs/inference-failover.md) · 仅在主路由明确熔断且尚未派发时尝试指定备用模型。

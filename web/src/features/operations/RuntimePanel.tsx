@@ -1,3 +1,4 @@
+import { ExecutionTrend } from './ExecutionTrend';
 import { OperationsOverview } from './OperationsOverview';
 import { bounds } from './latency';
 import { useState } from 'react';
@@ -14,9 +15,11 @@ const stateNames = {
   half_open: '单次探测中',
 };
 export function RuntimePanel({
+  inspect,
   identity,
   projectPath,
 }: {
+  inspect: (outcome: string) => void;
   identity: string[];
   projectPath: string;
 }) {
@@ -66,6 +69,7 @@ export function RuntimePanel({
               setAlerts(true);
             }}
           />
+          <ExecutionTrend hours={data.execution_hours} inspect={inspect} />
           <div className="route-tools">
             <label>
               供应商筛选{' '}

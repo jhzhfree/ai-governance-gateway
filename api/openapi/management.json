@@ -12784,6 +12784,43 @@
           }
         }
       },
+      "ExecutionHour": {
+        "type": "object",
+        "required": [
+          "start",
+          "completed",
+          "failed",
+          "canceled",
+          "unfinished"
+        ],
+        "properties": {
+          "start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "completed": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "failed": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "canceled": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "unfinished": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
       "Runtime": {
         "type": "object",
         "required": [
@@ -12792,7 +12829,8 @@
           "open_holds",
           "held_amount",
           "unfinished_executions",
-          "instance"
+          "instance",
+          "execution_hours"
         ],
         "properties": {
           "observed_at": {
@@ -12828,6 +12866,15 @@
             ],
             "nullable": true,
             "description": "Process-local HTTP counters; null if monitoring is unavailable. Restart resets counters. Not cluster totals."
+          },
+          "execution_hours": {
+            "type": "array",
+            "description": "Project ledger attempts across instances by UTC reservation hour, oldest first including the partial current hour. Excludes pre-attempt denials.",
+            "minItems": 24,
+            "maxItems": 24,
+            "items": {
+              "$ref": "#/components/schemas/ExecutionHour"
+            }
           }
         }
       },

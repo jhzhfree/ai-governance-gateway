@@ -1054,6 +1054,15 @@ type ExecutionAttemptProvider string
 // ExecutionAttemptRegion defines model for ExecutionAttempt.Region.
 type ExecutionAttemptRegion string
 
+// ExecutionHour defines model for ExecutionHour.
+type ExecutionHour struct {
+	Canceled   int64     `json:"canceled"`
+	Completed  int64     `json:"completed"`
+	Failed     int64     `json:"failed"`
+	Start      time.Time `json:"start"`
+	Unfinished int64     `json:"unfinished"`
+}
+
 // HTTPCounters defines model for HTTPCounters.
 type HTTPCounters struct {
 	// Buckets Cumulative latency counts <=100,500,1000,5000,30000,120000 ms. HTTP semantics; SSE errors may retain HTTP 200.
@@ -1677,6 +1686,9 @@ type RouteStatusState string
 
 // Runtime defines model for Runtime.
 type Runtime struct {
+	// ExecutionHours Project ledger attempts across instances by UTC reservation hour, oldest first including the partial current hour. Excludes pre-attempt denials.
+	ExecutionHours []ExecutionHour `json:"execution_hours"`
+
 	// HeldAmount All periods combined in the project currency, smallest ledger unit; not a refundable amount.
 	HeldAmount string `json:"held_amount"`
 

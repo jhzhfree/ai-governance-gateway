@@ -18,7 +18,16 @@ type RouteStatus struct {
 	Failures   int    `json:"failures"`
 	Threshold  int    `json:"threshold"`
 }
+type ExecutionHour struct {
+	Start      time.Time `json:"start"`
+	Completed  int64     `json:"completed"`
+	Failed     int64     `json:"failed"`
+	Canceled   int64     `json:"canceled"`
+	Unfinished int64     `json:"unfinished"`
+}
+
 type Runtime struct {
+	ExecutionHours       [24]ExecutionHour `json:"execution_hours"`
 	ObservedAt           time.Time         `json:"observed_at"`
 	Models               []RouteStatus     `json:"models"`
 	OpenHolds            int64             `json:"open_holds"`
@@ -68,7 +77,40 @@ func (s *Store) Runtime(ctx context.Context, p identity.Principal, org, project 
 			}
 			v.Models = append(v.Models, RouteStatus{model.ID, model.Provider, status.State, status.RetryAfter, status.Failures, circuit.Threshold})
 		}
+		if err := readExecutionHours(ctx, tx, org, project, &v); err != nil {
+			return err
+		}
 		return tx.QueryRow(ctx, `SELECT count(*) FILTER(WHERE r.state IN ('reserved','dispatched','uncertain')),COALESCE(sum(r.reserved) FILTER(WHERE r.state IN ('reserved','dispatched','uncertain')),0)::text,count(*) FILTER(WHERE a.outcome='unfinished') FROM budget_reservations r LEFT JOIN inference_attempts a USING(request_id) WHERE r.organization_id=$1 AND r.project_id=$2`, org, project).Scan(&v.OpenHolds, &v.HeldAmount, &v.UnfinishedExecutions)
 	})
 	return
+}
+
+// Bucket by ledger entry time so late completions update the original hour.
+// Keep the range predicate on the indexed project history columns.
+func readExecutionHours(ctx context.Context, tx pgx.Tx, org, project string, v *Runtime) error {
+	start := v.ObservedAt.UTC().Truncate(time.Hour).Add(-23 * time.Hour)
+	for i := range v.ExecutionHours {
+		v.ExecutionHours[i].Start = start.Add(time.Duration(i) * time.Hour)
+	}
+	rows, err := tx.Query(ctx, `SELECT date_trunc('hour',r.created_at,'UTC'),
+ count(*) FILTER (WHERE a.outcome='completed'),
+ count(*) FILTER (WHERE a.outcome='failed'),
+ count(*) FILTER (WHERE a.outcome='canceled'),
+ count(*) FILTER (WHERE a.outcome='unfinished')
+ FROM budget_reservations r JOIN inference_attempts a USING(request_id)
+ WHERE r.organization_id=$1 AND r.project_id=$2 AND r.created_at >= $3 AND r.created_at < $4
+ GROUP BY 1`, org, project, start, v.ObservedAt)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var h ExecutionHour
+		if err := rows.Scan(&h.Start, &h.Completed, &h.Failed, &h.Canceled, &h.Unfinished); err != nil {
+			return err
+		}
+		h.Start = h.Start.UTC()
+		v.ExecutionHours[int(h.Start.Sub(start)/time.Hour)] = h
+	}
+	return rows.Err()
 }
