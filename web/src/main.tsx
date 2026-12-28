@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import 'tdesign-react/es/style/index.css';
+import './suite.css';
 import './style.css';
 import { App } from './App';
 

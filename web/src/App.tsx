@@ -52,7 +52,7 @@ export function App() {
     (session.error instanceof ApiError && session.error.status === 401)
   )
     return (
-      <div className="login-page">
+      <div className="login-page suite-entry">
         <div className="login-brand">
           <Mark />
           <span>

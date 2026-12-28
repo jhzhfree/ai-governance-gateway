@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 460" fill="none">
+  <defs>
+    <linearGradient id="glass" x2=".8" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#bdebe3"/></linearGradient>
+    <linearGradient id="core" x2=".72" y2=".95"><stop stop-color="#18b6a0"/><stop offset="1" stop-color="#0b5060"/></linearGradient>
+    <path id="plane" d="M66 224 Q54 217 66 210 L228 118 Q240 111 252 118 L414 210 Q426 217 414 224 L252 316 Q240 323 228 316Z"/>
+    <g id="node"><circle r="11" fill="white" stroke="#aad9d7"/><circle r="5" fill="#0f857c"/></g>
+  </defs>
+  <g stroke="#76b7bd" stroke-dasharray="4 6">
+    <path d="M18 128 460 380M460 128 18 380M240 20V440"/>
+    <circle cx="240" cy="230" r="205"/>
+  </g>
+  <use href="#plane" y="77" fill="#78bdbc" opacity=".24"/>
+  <use href="#plane" y="63" fill="url(#glass)" stroke="#70bcb8"/>
+  <use href="#plane" y="35" fill="url(#core)"/>
+  <use href="#plane" y="28" fill="#41bfb3"/>
+  <use href="#plane" fill="url(#glass)" stroke="white" stroke-width="3"/>
+  <ellipse cx="240" cy="216" rx="94" ry="52" stroke="#48ada6" stroke-dasharray="4 5"/>
+  <path d="M240 75 312 105V157Q312 212 240 244Q168 212 168 157V105Z" fill="url(#core)" stroke="white" stroke-width="5"/>
+  <path d="m208 153 23 24 43-50" stroke="#fff" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+  <use href="#node" x="63" y="154"/><use href="#node" x="418" y="154"/><use href="#node" x="240" y="413"/>
+</svg>

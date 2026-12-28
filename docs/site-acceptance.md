@@ -12,14 +12,14 @@
 
 ## 复跑网站入口
 
-在五仓库的公共父目录执行。先按各工程锁文件安装依赖并构建 AKB、EAC、Octop 的前端生产包，安装网关 web 的开发依赖和 Playwright Chromium。构建路径以脚本内的 root 映射为准。
+在五仓库的公共父目录执行。先按各工程锁文件安装依赖并构建网关、AKB、EAC、Octop 的前端生产包，安装网关 web 的开发依赖和 Playwright Chromium。构建路径以脚本内的 root 映射为准。
 
 ```sh
 mkdir -p /tmp/site-evidence
 SITE_EVIDENCE=/tmp/site-evidence node ai-governance-gateway/web/scripts/check-site-entry.mjs
 ```
 
-可通过 PLAYWRIGHT_CHROMIUM_EXECUTABLE 指定已有 Chromium。脚本只提供本地静态文件，模拟入口 API，检查 1366、390、320 像素宽度。不要把入口截图当作已登录业务操作的证明。IAM 控制台运行 deploy/verify-console.sh。网关在专用 PostgreSQL 上设置 AIGW_VERIFY_WEB=1，运行 bash scripts/verify.sh。接入 LiteLLM 合同测试时另设 LITELLM_LAB_PYTHON。
+可通过 PLAYWRIGHT_CHROMIUM_EXECUTABLE 指定已有 Chromium。脚本只提供本地静态文件，模拟入口 API，检查 1366、390、320 像素宽度。不要把入口截图当作已登录业务操作的证明。IAM 控制台在 agent-iam 目录运行 bash deploy/verify-console.sh ../ai-governance-gateway。网关在专用 PostgreSQL 上设置 AIGW_VERIFY_WEB=1，运行 bash scripts/verify.sh。接入 LiteLLM 合同测试时另设 LITELLM_LAB_PYTHON。
 
 ## 放行判断
 
@@ -35,3 +35,17 @@ SITE_EVIDENCE=/tmp/site-evidence node ai-governance-gateway/web/scripts/check-si
 | EAC af078cf | Go 竞态套件 83 项通过，移动端 8 组通过。企业版 SDK 和控制台通过，50 次相同写入只触发一次业务调用 | Go 套件内 7 项跳过，其中 SDK 另行验证。OpenBao、队列选举、Prometheus、集群静默、分布式节点、容量子进程未覆盖 |
 
 网关集成复跑使用独立 PostgreSQL、LiteLLM 合同环境和 Chromium。共 249 个顶层测试通过，无跳过，其中两个浏览器套件分别通过 19 项主流程和 1 项本地账号流程。主脚本构建体积超过 500 KB，后续评估按页面拆包和首屏加载耗时。
+
+## 五工程视觉规范
+
+网关 web/src/suite.css 维护共享样式。每个工程提交本地副本，单仓库构建无须访问其他仓库。五仓库同级检出时从网关根目录执行以下命令。默认只校验一致性，明确传入 --write 才覆盖其他工程的 suite.css。
+
+```sh
+node web/scripts/sync-suite.mjs --write
+node web/scripts/sync-suite.mjs
+```
+
+- 使用深蓝导航、青色主操作、浅灰蓝工作区和白色卡片。保留各产品标识及原有错误、警告与成功语义。表单控件推荐 8px 圆角，内容面板 12px，独立登录卡片 20px。
+- 键盘操作需要可见焦点。窄屏保持登录和语言切换可达。表格及导航的局部滚动不能撑宽整页。
+- Octop 无已保存偏好时使用内置 teal。显式调色板和深色模式仍由应用控制。AKB 保留原有暗色工作区配色。IAM 的外部 Keycloak 登录页由身份源管理。
+- 入口脚本覆盖网关组织登录链接、AKB 普通与管理员切换、EAC 语言与本地表单、Octop 找回密码入口。IAM 的 shell-console.mjs 单独加载控制台，使用模拟身份和只读数据，检查语言、导航和三种宽度。

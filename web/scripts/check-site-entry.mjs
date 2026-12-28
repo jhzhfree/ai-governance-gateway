@@ -8,11 +8,12 @@ const browser = await chromium.launch({
   executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE,
 });
 try {
-  // Run from a workspace containing the three production builds. All API traffic
+  // Run from a workspace containing the four production builds. All API traffic
   // is synthetic. Real authorization is tested separately by each service.
-  for (const site of ['akb', 'eac', 'octop']) {
+  for (const site of ['gateway', 'akb', 'eac', 'octop']) {
     const root = resolve(
       {
+        gateway: 'ai-governance-gateway/web/dist',
         akb: 'akb/frontend/dist',
         eac: 'eac/web/apps/console/dist',
         octop: 'Octop/src/octop/dashboard',
@@ -54,6 +55,10 @@ try {
         await p.route('**/*', (r) => {
           const u = new URL(r.request().url());
           if (u.origin !== origin) return r.abort();
+          if (site === 'gateway' && u.pathname === '/auth/session')
+            return r.fulfill({ status: 401, json: { message: 'test session required' } });
+          if (site === 'gateway' && u.pathname === '/auth/config')
+            return r.fulfill({ json: { mode: 'oidc' } });
           if (u.pathname === '/api/auth/status' && site === 'akb')
             return r.fulfill({ json: { success: true, data: { enabled: true } } });
           if (u.pathname.startsWith('/api/'))
@@ -64,7 +69,12 @@ try {
           return r.continue();
         });
         await p.goto(origin);
-        if (site === 'akb') {
+        if (site === 'gateway') {
+          const login = p.locator('a[href="/auth/login"]');
+          await login.waitFor();
+          await p.keyboard.press('Tab');
+          assert.ok(await login.evaluate((el) => el.matches(':focus-visible')));
+        } else if (site === 'akb') {
           await p.getByText('管理员入口', { exact: false }).click();
           await p.getByRole('heading', { name: '管理员登录' }).waitFor();
           assert.equal(await p.locator('button[type=submit]').isDisabled(), true);
@@ -80,6 +90,17 @@ try {
           await p.locator('input[type=password]').first().waitFor();
           await p.getByText('忘记密码？', { exact: true }).first().waitFor();
         }
+        assert.equal(
+          await p.evaluate(() =>
+            globalThis
+              .getComputedStyle(globalThis.document.documentElement)
+              .getPropertyValue('--suite-brand')
+              .trim(),
+          ),
+          '#0f766e',
+        );
+        if (site === 'octop')
+          assert.equal(await p.locator('html').getAttribute('data-palette'), 'teal');
         if (process.env.SITE_EVIDENCE)
           await p.screenshot({ path: resolve(process.env.SITE_EVIDENCE, site + width + '.png') });
         assert.deepEqual(errors, []);
