@@ -541,6 +541,13 @@ test('platform provider editor publishes a database route used by real inference
   expect(await (await page.request.get('/api/v1/providers')).text()).not.toContain(syntheticKey);
 
   await page.getByRole('button', { name: '添加模型路由', exact: true }).click();
+  for (const index of [1, 4]) {
+    await page.getByLabel(`账户引用 ${index}`, { exact: true }).fill('finance-cn');
+    await page.getByLabel(`部署编号 ${index}`, { exact: true }).fill('bj-primary');
+    await page
+      .getByLabel(`响应能力 ${index}`, { exact: true })
+      .selectOption(index === 1 ? 'both' : 'json');
+  }
   await page.getByLabel('网关模型别名 4', { exact: true }).fill('aliyun/web-managed');
   await page.getByLabel('厂商模型 4', { exact: true }).fill('fixture-model');
   await page.getByLabel('价格版本 4', { exact: true }).fill('web-synthetic-v1');
@@ -561,6 +568,8 @@ test('platform provider editor publishes a database route used by real inference
     )
     .toBe(before.revision + 1);
   await page.reload();
+  await expect(page.getByLabel('响应能力 4', { exact: true })).toHaveValue('json');
+  await expect(page.getByLabel('部署编号 4', { exact: true })).toHaveValue('bj-primary');
   await expect(page.getByLabel('网关模型别名 4', { exact: true })).toHaveValue(
     'aliyun/web-managed',
   );
@@ -601,6 +610,17 @@ test('platform provider editor publishes a database route used by real inference
   });
   expect(keyResponse.status()).toBe(201);
   const key = (await keyResponse.json()) as { secret: string };
+  const blocked = await page.request.post('/v1/chat/completions', {
+    headers: { Authorization: `Bearer ${key.secret}` },
+    data: {
+      model: 'aliyun/web-managed',
+      stream: true,
+      max_tokens: 8,
+      messages: [{ role: 'user', content: 'denied test' }],
+    },
+  });
+  expect(blocked.status()).toBe(403);
+  expect(await blocked.json()).toMatchObject({ error: { code: 'response_mode_forbidden' } });
   const response = await page.request.post('/v1/chat/completions', {
     headers: { Authorization: `Bearer ${key.secret}` },
     data: {

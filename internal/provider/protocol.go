@@ -55,7 +55,23 @@ func ValidateRequest(req Request) bool {
 	}
 	return true
 }
+func (r *Route) AllowsResponse(stream bool) bool {
+	switch r.model.ResponseMode {
+	case "", "both":
+		return true
+	case "json":
+		return !stream
+	case "sse":
+		return stream
+	default:
+		return false
+	}
+}
+
 func (r *Route) Open(ctx context.Context, req Request) (*http.Response, error) {
+	if !r.AllowsResponse(req.Stream) {
+		return nil, errors.New("response mode not approved")
+	}
 	if !r.Ready() {
 		return nil, errors.New("mainland residency review expired")
 	}

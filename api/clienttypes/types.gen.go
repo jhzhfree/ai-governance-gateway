@@ -227,9 +227,9 @@ const (
 
 // Defines values for KeywordRuleDirection.
 const (
-	Both   KeywordRuleDirection = "both"
-	Input  KeywordRuleDirection = "input"
-	Output KeywordRuleDirection = "output"
+	KeywordRuleDirectionBoth   KeywordRuleDirection = "both"
+	KeywordRuleDirectionInput  KeywordRuleDirection = "input"
+	KeywordRuleDirectionOutput KeywordRuleDirection = "output"
 )
 
 // Defines values for KeywordRuleKind.
@@ -344,6 +344,13 @@ const (
 	ProviderModelConfigurationProviderAliyun     ProviderModelConfigurationProvider = "aliyun"
 	ProviderModelConfigurationProviderVolcengine ProviderModelConfigurationProvider = "volcengine"
 	ProviderModelConfigurationProviderZhipu      ProviderModelConfigurationProvider = "zhipu"
+)
+
+// Defines values for ProviderModelConfigurationResponseMode.
+const (
+	ProviderModelConfigurationResponseModeBoth ProviderModelConfigurationResponseMode = "both"
+	ProviderModelConfigurationResponseModeJson ProviderModelConfigurationResponseMode = "json"
+	ProviderModelConfigurationResponseModeSse  ProviderModelConfigurationResponseMode = "sse"
 )
 
 // Defines values for ProviderResidencyRegion.
@@ -1527,6 +1534,8 @@ type ProviderConfigurationVersion int
 
 // ProviderConfigurationStatus defines model for ProviderConfigurationStatus.
 type ProviderConfigurationStatus struct {
+	// ApprovalRequired Database routes must match the host-reviewed resource inventory.
+	ApprovalRequired       *bool                  `json:"approval_required,omitempty"`
 	CanManage              bool                   `json:"can_manage"`
 	Configuration          *ProviderConfiguration `json:"configuration,omitempty"`
 	CredentialStorageReady bool                   `json:"credential_storage_ready"`
@@ -1539,6 +1548,9 @@ type ProviderConfigurationStatus struct {
 
 // ProviderModelConfiguration defines model for ProviderModelConfiguration.
 type ProviderModelConfiguration struct {
+	// AccountRef Non-secret reference. All aliases of a registered supplier share this account.
+	AccountRef       *string                            `json:"account_ref,omitempty"`
+	DeploymentId     *string                            `json:"deployment_id,omitempty"`
 	Id               string                             `json:"id"`
 	InputPerMillion  int64                              `json:"input_per_million"`
 	MaxInputTokens   int64                              `json:"max_input_tokens"`
@@ -1547,11 +1559,17 @@ type ProviderModelConfiguration struct {
 	PriceVersion     string                             `json:"price_version"`
 	Provider         ProviderModelConfigurationProvider `json:"provider"`
 	Residency        ProviderResidency                  `json:"residency"`
-	UpstreamModel    string                             `json:"upstream_model"`
+
+	// ResponseMode Set together with account_ref and deployment_id. Legacy configurations allow both modes.
+	ResponseMode  *ProviderModelConfigurationResponseMode `json:"response_mode,omitempty"`
+	UpstreamModel string                                  `json:"upstream_model"`
 }
 
 // ProviderModelConfigurationProvider defines model for ProviderModelConfiguration.Provider.
 type ProviderModelConfigurationProvider string
+
+// ProviderModelConfigurationResponseMode Set together with account_ref and deployment_id. Legacy configurations allow both modes.
+type ProviderModelConfigurationResponseMode string
 
 // ProviderResidency defines model for ProviderResidency.
 type ProviderResidency struct {

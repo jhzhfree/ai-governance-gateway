@@ -54,6 +54,10 @@ func (h *Handler) serveProvider(w http.ResponseWriter, r *http.Request, id, toke
 		problem(w, 403, "currency_mismatch", id)
 		return
 	}
+	if !route.AllowsResponse(req.Stream) {
+		problem(w, 403, "response_mode_forbidden", id)
+		return
+	}
 	if h.Guardrails != nil {
 		var texts []string
 		for _, m := range req.Messages {

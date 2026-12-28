@@ -1350,3 +1350,15 @@ fieldset.model-selection {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+.provider-model .resource-summary {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 14px 16px;
+  background: #edf6ff;
+  border-left: 3px solid #2266ad;
+  border-radius: 6px;
+  color: #193e65;
+  overflow-wrap: anywhere;
+}

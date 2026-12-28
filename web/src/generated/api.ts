@@ -2321,6 +2321,14 @@ export interface components {
             id: string;
             /** @enum {string} */
             provider: "aliyun" | "volcengine" | "zhipu";
+            /** @description Non-secret reference. All aliases of a registered supplier share this account. */
+            account_ref?: string;
+            deployment_id?: string;
+            /**
+             * @description Set together with account_ref and deployment_id. Legacy configurations allow both modes.
+             * @enum {string}
+             */
+            response_mode?: "both" | "json" | "sse";
             upstream_model: string;
             price_version: string;
             /** Format: int64 */
@@ -2351,6 +2359,8 @@ export interface components {
             credential_source: string;
         };
         ProviderConfigurationStatus: {
+            /** @description Database routes must match the host-reviewed resource inventory. */
+            approval_required?: boolean;
             managed: boolean;
             can_manage: boolean;
             /** Format: int64 */

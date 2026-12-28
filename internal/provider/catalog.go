@@ -52,6 +52,9 @@ func (r Residency) valid(now time.Time) bool {
 }
 
 type Model struct {
+	AccountRef       string    `json:"account_ref,omitempty"`
+	DeploymentID     string    `json:"deployment_id,omitempty"`
+	ResponseMode     string    `json:"response_mode,omitempty"`
 	ID               string    `json:"id"`
 	Provider         string    `json:"provider"`
 	UpstreamModel    string    `json:"upstream_model"`
@@ -131,7 +134,26 @@ func New(cfg Config, getenv func(string) string, transport *http.Client) (*Catal
 	client.Jar = nil
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	catalog := &Catalog{routes: map[string]*Route{}}
+	accounts := make(map[string]string)
+	deployments := make(map[[2]string]string)
 	for _, m := range cfg.Models {
+		registered := m.AccountRef != "" || m.DeploymentID != "" || m.ResponseMode != ""
+		if registered {
+			if !pricePattern.MatchString(m.AccountRef) || !pricePattern.MatchString(m.DeploymentID) ||
+				(m.ResponseMode != "both" && m.ResponseMode != "json" && m.ResponseMode != "sse") {
+				return nil, errors.New("model registration requires account, deployment and response mode")
+			}
+			k := [2]string{m.Provider, m.DeploymentID}
+			if prior, exists := deployments[k]; exists && prior != m.UpstreamModel {
+				return nil, errors.New("conflicting upstream for deployment")
+			}
+			deployments[k] = m.UpstreamModel
+		}
+		// One active credential per supplier. Do not silently mix legacy and registered aliases.
+		if prior, exists := accounts[m.Provider]; exists && prior != m.AccountRef {
+			return nil, errors.New("inconsistent supplier account reference")
+		}
+		accounts[m.Provider] = m.AccountRef
 		p, ok := profiles[m.Provider]
 		if !ok || !strings.HasPrefix(m.ID, m.Provider+"/") || !modelPattern.MatchString(m.ID) || !upstreamPattern.MatchString(m.UpstreamModel) || !pricePattern.MatchString(m.PriceVersion) || !m.Residency.valid(time.Now()) || m.MaxInputTokens < 1 || m.MaxInputTokens > 2000000 || m.MaxOutputTokens < 1 || m.MaxOutputTokens > 1000000 || m.InputPerMillion <= 0 || m.OutputPerMillion <= 0 || m.InputPerMillion > MaxAmount || m.OutputPerMillion > MaxAmount {
 			return nil, errors.New("model requires a supported mainland supplier, explicit prices, token bounds and current residency evidence")
@@ -148,6 +170,11 @@ func New(cfg Config, getenv func(string) string, transport *http.Client) (*Catal
 			ID, Provider, Model, Version, Endpoint, Region, Currency string
 			Input, Output, MaxInput, MaxOutput                       int64
 		}{m.ID, m.Provider, m.UpstreamModel, m.PriceVersion, p.Endpoint, p.Region, Currency, m.InputPerMillion, m.OutputPerMillion, m.MaxInputTokens, m.MaxOutputTokens})
+		// Preserve existing fingerprints until a supplier is explicitly registered.
+		if registered {
+			resource, _ := json.Marshal([3]string{m.AccountRef, m.DeploymentID, m.ResponseMode})
+			canonical = append(canonical, resource...)
+		}
 		digest := sha256.Sum256(canonical)
 		route := &Route{m, p, key, client, cfg.DeploymentResidency, m.ID + "@" + m.PriceVersion + "#" + hex.EncodeToString(digest[:])}
 		if _, err := route.Bound(int(m.MaxOutputTokens)); err != nil {

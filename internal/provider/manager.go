@@ -33,6 +33,7 @@ type SupplierStatus struct {
 	CredentialSource     string `json:"credential_source"`
 }
 type ConfigurationStatus struct {
+	ApprovalRequired       bool             `json:"approval_required"`
 	CredentialStorageReady bool             `json:"credential_storage_ready"`
 	Managed                bool             `json:"managed"`
 	CanManage              bool             `json:"can_manage"`
@@ -46,6 +47,8 @@ type ConfigurationStatus struct {
 // Manager reads the database on every acquisition: no stale local cache or plaintext secret persistence.
 // Only deployment-bound OIDC principals can publish a platform-wide configuration.
 type Manager struct {
+	approved      map[string]Model
+	deployment    Residency
 	pool          *pgxpool.Pool
 	getenv        func(string) string
 	transport     *http.Client
@@ -55,6 +58,44 @@ type Manager struct {
 func NewManager(pool *pgxpool.Pool, getenv func(string) string, transport *http.Client, administrator identity.Principal) *Manager {
 	return &Manager{pool: pool, getenv: getenv, transport: transport, administrator: administrator}
 }
+
+// WithApproval pins a deployment operator's reviewed routes independently of database edits.
+// The approval contains no credentials. Their validity remains a separate dispatch check.
+func (m *Manager) WithApproval(cfg Config) (*Manager, error) {
+	if _, err := New(cfg, func(string) string { return "validation-only" }, nil); err != nil {
+		return nil, err
+	}
+	locked := *m
+	locked.approved = make(map[string]Model, len(cfg.Models))
+	locked.deployment = cfg.DeploymentResidency
+	locked.deployment.ExpiresAt = locked.deployment.ExpiresAt.UTC()
+	for _, model := range cfg.Models {
+		if model.AccountRef == "" {
+			return nil, errors.New("approved routes require complete resource registration")
+		}
+		model.Residency.ExpiresAt = model.Residency.ExpiresAt.UTC()
+		locked.approved[model.ID] = model
+	}
+	return &locked, nil
+}
+
+func (m *Manager) catalog(cfg Config, getter func(string) string) (*Catalog, error) {
+	if m.approved != nil {
+		deployment := cfg.DeploymentResidency
+		deployment.ExpiresAt = deployment.ExpiresAt.UTC()
+		if deployment != m.deployment {
+			return nil, ErrConfigurationInvalid
+		}
+		for _, model := range cfg.Models {
+			model.Residency.ExpiresAt = model.Residency.ExpiresAt.UTC()
+			if allowed, ok := m.approved[model.ID]; !ok || allowed != model {
+				return nil, ErrConfigurationInvalid
+			}
+		}
+	}
+	return New(cfg, getter, m.transport)
+}
+
 func (m *Manager) CanManage(p identity.Principal) bool {
 	return m != nil && m.administrator.Issuer != "" && m.administrator.Subject != "" && m.administrator == p
 }
@@ -81,7 +122,7 @@ func (m *Manager) snapshot() *Catalog {
 	if err != nil {
 		return nil
 	}
-	c, err := New(cfg, getter, m.transport)
+	c, err := m.catalog(cfg, getter)
 	if err != nil {
 		return nil
 	}
@@ -95,7 +136,7 @@ func (m *Manager) Status(ctx context.Context, p identity.Principal) (Configurati
 	if err != nil {
 		return ConfigurationStatus{}, err
 	}
-	status := ConfigurationStatus{Managed: true, CanManage: m.CanManage(p), Revision: rev, Models: []ModelInfo{}, Suppliers: []SupplierStatus{}}
+	status := ConfigurationStatus{ApprovalRequired: m.approved != nil, Managed: true, CanManage: m.CanManage(p), Revision: rev, Models: []ModelInfo{}, Suppliers: []SupplierStatus{}}
 	_, _, keyErr := m.encryptionKeys()
 	status.CredentialStorageReady = keyErr == nil
 	getter, metadata, credentialErr := m.credentials(ctx, m.pool)
@@ -126,7 +167,7 @@ func (m *Manager) Status(ctx context.Context, p identity.Principal) (Configurati
 		status.Suppliers = append(status.Suppliers, SupplierStatus{ID: profile.ID, Region: profile.Region, Endpoint: profile.Endpoint, KeyEnvironment: profile.KeyEnvironment, CredentialConfigured: info.configured, CredentialRevision: info.revision, CredentialSource: info.source})
 	}
 	if rev > 0 {
-		if c, e := New(cfg, getter, m.transport); e == nil {
+		if c, e := m.catalog(cfg, getter); e == nil {
 			status.Ready = c.Ready()
 			status.Models = c.Models()
 		}
@@ -147,7 +188,7 @@ func (m *Manager) Publish(ctx context.Context, p identity.Principal, expected in
 	if err != nil {
 		return ErrCredentialStorageUnavailable
 	}
-	if _, err := New(cfg, getter, m.transport); err != nil {
+	if _, err := m.catalog(cfg, getter); err != nil {
 		return ErrConfigurationInvalid
 	}
 	raw, err := json.Marshal(cfg)
@@ -193,7 +234,7 @@ func (m *Manager) ModelsIn(ctx context.Context, tx pgx.Tx) []ModelInfo {
 	if err != nil {
 		return []ModelInfo{}
 	}
-	catalog, err := New(cfg, getter, m.transport)
+	catalog, err := m.catalog(cfg, getter)
 	if err != nil {
 		return []ModelInfo{}
 	}

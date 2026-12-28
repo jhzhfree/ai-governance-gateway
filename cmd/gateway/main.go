@@ -39,13 +39,16 @@ import (
 type config struct {
 	authMode                                      string
 	database, issuer, audience, upstream, listen  string
-	providerConfig                                string
+	providerConfig, approvedProviders             string
 	initSchema, mockOnly                          bool
 	browserOrigin, clientID, clientSecret, webDir string
 	allowLoopbackHTTP                             bool
 }
 
 func (c config) validate() error {
+	if c.approvedProviders != "" && (c.mockOnly || c.providerConfig != "") {
+		return errors.New("approved providers require database routing")
+	}
 	if c.mockOnly && c.providerConfig != "" {
 		return errors.New("test mock mode and real provider configuration are mutually exclusive")
 	}
@@ -113,6 +116,16 @@ func run(ctx context.Context, c config) error {
 
 	if !c.mockOnly && c.providerConfig == "" {
 		manager := provider.NewManager(pool, os.Getenv, nil, identity.Principal{Issuer: os.Getenv("AIGW_PROVIDER_ADMIN_ISSUER"), Subject: os.Getenv("AIGW_PROVIDER_ADMIN_SUBJECT")})
+		if c.approvedProviders != "" {
+			approved, err := provider.ReadConfig(c.approvedProviders)
+			if err != nil {
+				return err
+			}
+			manager, err = manager.WithApproval(approved)
+			if err != nil {
+				return err
+			}
+		}
 		providers = manager
 		store = control.NewWithCatalog(pool, manager).WithProviderManager(manager)
 	}
@@ -258,6 +271,7 @@ func main() {
 	flag.BoolVar(&c.initSchema, "migrate", false, "apply embedded database migrations before development startup")
 	flag.BoolVar(&c.initSchema, "init-schema", false, "deprecated alias for --migrate; includes legacy schema validation")
 	flag.BoolVar(&c.mockOnly, "mock-only", false, "test-only mock service; additionally requires AIGW_TEST_MODE=1")
+	flag.StringVar(&c.approvedProviders, "approved-providers", "", "pin database routes to a reviewed mainland provider configuration")
 	flag.StringVar(&c.providerConfig, "providers", "", "explicit mainland provider configuration file; mutually exclusive with --mock-only")
 	flag.StringVar(&c.webDir, "web-dir", "web/dist", "built console assets directory")
 	flag.BoolVar(&c.allowLoopbackHTTP, "allow-loopback-browser-http", false, "allow non-secure browser cookies only on an explicit loopback HTTP origin")

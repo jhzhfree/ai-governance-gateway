@@ -11,6 +11,7 @@ import (
 
 	"github.com/jhzhfree/ai-governance-gateway/internal/budget"
 	"github.com/jhzhfree/ai-governance-gateway/internal/gateway"
+	"github.com/jhzhfree/ai-governance-gateway/internal/provider"
 	"github.com/jhzhfree/ai-governance-gateway/internal/testutil"
 )
 
@@ -64,5 +65,28 @@ func TestMainlandBudgetAndCurrencyRejectBeforeDispatch(t *testing.T) {
 				t.Fatal("wrong-currency or budget denial dispatched upstream")
 			}
 		})
+	}
+}
+
+func TestResponseModeBeforeReservation(t *testing.T) {
+	cfg := testutil.MainlandConfig()
+	m := &cfg.Models[2]
+	m.AccountRef = "corp"
+	m.DeploymentID = "primary"
+	m.ResponseMode = "sse"
+	catalog, err := provider.New(cfg, func(string) string { return "synthetic" }, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ledger := &deniedLedger{t: t}
+	handler := &gateway.Handler{Providers: catalog, Ledger: ledger, Authorize: func(context.Context, string, string) (budget.Scope, error) {
+		return budget.Scope{Currency: provider.Currency}, nil
+	}}
+	req := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{"model":"zhipu/fixture","max_tokens":8,"messages":[{"role":"user","content":"test"}]}`))
+	req.Header.Set("Authorization", "Bearer synthetic-project-key")
+	out := httptest.NewRecorder()
+	handler.ServeHTTP(out, req)
+	if out.Code != 403 || !strings.Contains(out.Body.String(), "response_mode_forbidden") || ledger.reserveCalled {
+		t.Fatal(out.Code, out.Body.String())
 	}
 }

@@ -159,3 +159,54 @@ func TestNormalizedStreamUsesOneGatewayIdentity(t *testing.T) {
 		t.Fatal("usage-only chunk changed completion identity or exposed physical routing")
 	}
 }
+
+func TestResourceRegistration(t *testing.T) {
+	cfg := testutil.MainlandConfig()
+	get := func(string) string { return "synthetic" }
+	model := &cfg.Models[0]
+	versions := map[string]bool{}
+	for _, mode := range []string{"", "both", "sse", "json"} {
+		if mode != "" {
+			model.AccountRef = "finance-cn"
+			model.DeploymentID = "bj-01"
+		}
+		model.ResponseMode = mode
+		c, err := provider.New(cfg, get, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		route, _ := c.Find(model.ID)
+		if route.AllowsResponse(true) != (mode != "json") || route.AllowsResponse(false) != (mode != "sse") {
+			t.Fatalf("wrong permissions %q", mode)
+		}
+		if versions[route.PriceVersion()] {
+			t.Fatal("resource revision reused")
+		}
+		versions[route.PriceVersion()] = true
+		if mode == "json" {
+			if _, err := route.Open(context.Background(), provider.Request{Stream: true}); err == nil || err.Error() != "response mode not approved" {
+				t.Fatal("transport did not enforce mode")
+			}
+		}
+	}
+	duplicate := *model
+	duplicate.ID = "aliyun/second"
+	cfg.Models = append(cfg.Models, duplicate)
+	if _, err := provider.New(cfg, get, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, edit := range []func(*provider.Model){
+		func(m *provider.Model) { m.AccountRef = "other" },
+		func(m *provider.Model) { m.UpstreamModel = "different" },
+		func(m *provider.Model) { m.ResponseMode = "unknown" },
+		func(m *provider.Model) { m.DeploymentID = "https://invalid" },
+		func(m *provider.Model) { m.AccountRef = "" },
+		func(m *provider.Model) { m.AccountRef = ""; m.ResponseMode = ""; m.DeploymentID = "" },
+	} {
+		cfg.Models[3] = duplicate
+		edit(&cfg.Models[3])
+		if _, err := provider.New(cfg, get, nil); err == nil {
+			t.Error("accepted invalid registration")
+		}
+	}
+}

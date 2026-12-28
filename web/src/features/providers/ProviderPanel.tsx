@@ -41,7 +41,8 @@ export function ProviderPanel({ identity, csrf }: { identity: string[]; csrf: st
               <Tag theme={query.data.ready ? 'success' : 'warning'}>
                 {query.data.ready ? '真实路由可用' : '待配置或配置失效'}
               </Tag>{' '}
-              · 已发布版本 {query.data.revision}
+              · 已发布版本 {query.data.revision}{' '}
+              {query.data.approval_required && <Tag theme="primary">主机清单强制核验</Tag>}
             </p>
             <div className="table-scroll" role="region" aria-label="真实供应商状态表" tabIndex={0}>
               <table>
@@ -203,6 +204,23 @@ function ProviderEditor({ status, csrf }: { status: ProviderConfigurationStatus;
   };
   const save = async (event: FormEvent) => {
     event.preventDefault();
+    const accounts = new Map<string, string>();
+    const deployments = new Map<string, string>();
+    for (const model of draft.models) {
+      const account = model.account_ref ?? '';
+      if (accounts.has(model.provider) && accounts.get(model.provider) !== account) {
+        setNotice('同一供应商的所有模型须填写相同的账户引用，或全部保留旧配置。');
+        return;
+      }
+      accounts.set(model.provider, account);
+      if (!model.deployment_id) continue;
+      const key = model.provider + '/' + model.deployment_id;
+      if (deployments.has(key) && deployments.get(key) !== model.upstream_model) {
+        setNotice('同一供应商的部署编号只能指向一个厂商模型。');
+        return;
+      }
+      deployments.set(key, model.upstream_model);
+    }
     setPending(true);
     setError(null);
     setNotice('');
@@ -290,6 +308,52 @@ function ProviderEditor({ status, csrf }: { status: ProviderConfigurationStatus;
                 ))}
               </select>
             </label>
+            <label>
+              响应能力
+              <select
+                aria-label={`响应能力 ${index + 1}`}
+                value={model.response_mode ?? ''}
+                required={Boolean(model.account_ref || model.deployment_id)}
+                onChange={(e) => changeModel(index, 'response_mode', e.target.value)}
+              >
+                <option value="">兼容旧配置 · JSON 与 SSE</option>
+                <option value="json">仅普通 JSON</option>
+                <option value="sse">仅流式 SSE</option>
+                <option value="both">普通 JSON 与流式 SSE</option>
+              </select>
+            </label>
+            <label>
+              账户引用
+              <input
+                aria-label={`账户引用 ${index + 1}`}
+                placeholder="业务编号，请勿填写密钥"
+                pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{0,63}"
+                maxLength={64}
+                required={Boolean(model.response_mode || model.deployment_id)}
+                value={model.account_ref ?? ''}
+                onChange={(e) => changeModel(index, 'account_ref', e.target.value)}
+              />
+            </label>
+            <label>
+              部署编号
+              <input
+                aria-label={`部署编号 ${index + 1}`}
+                placeholder="例如 cn-bj-01"
+                pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{0,63}"
+                maxLength={64}
+                required={Boolean(model.response_mode || model.account_ref)}
+                value={model.deployment_id ?? ''}
+                onChange={(e) => changeModel(index, 'deployment_id', e.target.value)}
+              />
+            </label>
+            <p className="resource-summary">
+              <strong>{names[model.provider]} · 中国大陆</strong>
+              <span>
+                {model.account_ref || '账户未登记'} → {model.deployment_id || '部署未登记'} →{' '}
+                {model.id || '待填写别名'}
+              </span>
+              <small>同一供应商共用一个账户。登记编号不会切换密钥或上游地址。</small>
+            </p>
             <label>
               网关模型别名
               <input
@@ -408,6 +472,7 @@ function ProviderEditor({ status, csrf }: { status: ProviderConfigurationStatus;
                 {
                   id: '',
                   provider: 'aliyun',
+                  response_mode: 'json' as const,
                   upstream_model: '',
                   price_version: '',
                   input_per_million: 0,

@@ -1,6 +1,8 @@
 # ai-governance-gateway
 
-[V5.31 执行身份、强制防护核验与发布手册](docs/release.md) · Linux amd64 候选包、数据库检查、已安装文件核验与中断恢复。
+[V5.32 模型登记与主机独立审核](docs/mainland-providers.md) · 账户引用、部署编号、别名及 JSON / SSE 能力控制。
+
+[V5.32 执行身份、强制防护核验与发布手册](docs/release.md) · Linux amd64 候选包、数据库检查、已安装文件核验与中断恢复。
 
 [V5.6 连接器认证、密钥轮换与连接测试](docs/connectors.md) 支持 Bearer、X-API-Key 和 OAuth 客户端凭证。
 

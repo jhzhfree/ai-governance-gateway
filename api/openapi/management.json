@@ -13662,6 +13662,20 @@
               "zhipu"
             ]
           },
+          "account_ref": {
+            "type": "string",
+            "description": "Non-secret reference. All aliases of a registered supplier share this account.",
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$"
+          },
+          "deployment_id": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$"
+          },
+          "response_mode": {
+            "type": "string",
+            "description": "Set together with account_ref and deployment_id. Legacy configurations allow both modes.",
+            "enum": ["both", "json", "sse"]
+          },
           "upstream_model": {
             "type": "string",
             "maxLength": 128
@@ -13782,6 +13796,10 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "approval_required": {
+            "type": "boolean",
+            "description": "Database routes must match the host-reviewed resource inventory."
+          },
           "managed": {
             "type": "boolean"
           },

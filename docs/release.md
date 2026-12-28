@@ -1,4 +1,4 @@
-# V5.31 双仓发版与回退手册
+# V5.32 双仓发版与回退手册
 
 ## 124. 联合发布候选包
 
@@ -6,7 +6,7 @@
 
 网关脚本 scripts/build-release.sh 将两个干净仓库的 HEAD 固定为完整提交号，从 Git 归档构建 Linux amd64 版本。构建机使用 Go 1.27.3、Node 24、JDK 21、Maven 3.9、Python 3.12、Docker 和 Playwright Chromium。IAM_TEST_JDBC 必须指向独立的 PostgreSQL 测试库，网关测试默认创建一次性容器。不要使用生产连接。VITE_KEYCLOAK_URL 传入目标环境的 HTTPS Keycloak 源地址，不含路径、查询串和尾斜杠。身份入口编译进控制台，换环境须重建。
 
-在网关目录先在虚拟环境执行 python3 -m pip install -r ../agent-iam/connectors/requirements.txt，再执行 bash scripts/build-release.sh v5.31.0-rc.1 ../agent-iam /tmp/release.zip。输出路径须为新文件。CI 可在工作流进入默认分支后手动运行 Build reviewed release candidate，指定受信任分支、版本号、已评审的 IAM 提交号和 Keycloak 源地址。私有 IAM 仓库需为 IAM_READ_TOKEN 设置仅该库内容读取权限。工作流只上传制品，不创建标签、不向生产主机推送。
+在网关目录先在虚拟环境执行 python3 -m pip install -r ../agent-iam/connectors/requirements.txt，再执行 bash scripts/build-release.sh v5.32.0-rc.1 ../agent-iam /tmp/release.zip。输出路径须为新文件。CI 可在工作流进入默认分支后手动运行 Build reviewed release candidate，指定受信任分支、版本号、已评审的 IAM 提交号和 Keycloak 源地址。私有 IAM 仓库需为 IAM_READ_TOKEN 设置仅该库内容读取权限。工作流只上传制品，不创建标签、不向生产主机推送。
 
 |交付项|内容|放行条件|
 |---|---|---|
@@ -315,3 +315,17 @@ IAM 复核应用列表返回 manual 和 queued。未完成且没有下次执行�
 主机需独立更新 deploy/security/release-hook.example.sh 与 IAM 的 console-web/nginx.conf。前者要求 IAM 健康接口返回 UP，两个 HTTPS 站点根路径内容分别匹配已安装制品的 iam/web/index.html 和 web/dist/index.html，再执行强制范围检查。反向代理不得将 /health 回退到首页，入口 HTML 不应被缓存旧版本或动态改写。部署前记录现有外部配置版本，回退时分别核对旧站点、服务状态及覆盖计划。
 
 演练 ZIP 不包含这两份主机配置。企业放行仍按 139.2 执行，补充实测峰值吞吐、P95/P99、错误率、长连接排空时间、备份恢复时间和可接受数据损失。阈值按业务 SLA 审批，未确认时不得据此扩大流量。
+
+## 140. 模型登记与主机独立审核
+
+### 140.1 发布范围
+
+V5.32 沿用三家国内供应商固定地址，在现有供应商配置中登记账户引用、部署编号、模型别名及 JSON / SSE 能力。每家供应商只有一个活动凭据来源。管理 API 兼容旧配置。新增字段使用现有配置版本记录，无需新数据库迁移。使用独立主机清单时须先核对部署、账户、价格与中国大陆驻留依据。
+
+### 140.2 验收与回退
+
+参照 docs/mainland-providers.md 的登记步骤。先核验全部节点的 approval_required 和 ready。用测试项目验证 JSON 专用别名的普通调用成功、流式调用返回 403，检查被拒绝的请求无预占及派发。模拟另一节点改写部署，受控节点应停止提供偏离的目录。清单更换需重启。回退旧程序前必须先摘流并恢复兼容配置，旧程序不提供此项强制审核，不能直接恢复受控入口流量。
+
+### 140.3 交付边界
+
+供应商协议测试使用模拟上游，真实合同和数据驻留按第 139 章核验。LiteLLM 仍为可选适配评估对象，不对生产开放第二入口。对 Agent 和 MCP 的身份、工具、审批与强制范围校验保持不变。

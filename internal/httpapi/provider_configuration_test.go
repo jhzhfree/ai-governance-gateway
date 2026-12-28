@@ -169,3 +169,56 @@ func TestManagedCatalogDoesNotAcquireNestedPoolConnection(t *testing.T) {
 		t.Fatal("transaction-scoped catalog unavailable")
 	}
 }
+
+func TestApprovedResourceInventory(t *testing.T) {
+	f, manager := managedSetup(t)
+	admin := identity.Principal{Issuer: f.issuer.URL, Subject: "alice"}
+	ctx := context.Background()
+	cfg := testutil.MainlandConfig()
+	if _, err := manager.WithApproval(cfg); err == nil {
+		t.Fatal("legacy aliases cannot be approved")
+	}
+	for i := range cfg.Models {
+		cfg.Models[i].AccountRef = "account"
+		cfg.Models[i].DeploymentID = "local-id"
+		cfg.Models[i].ResponseMode = "json"
+	}
+	pinned, err := manager.WithApproval(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Models = cfg.Models[:1]
+	if err = pinned.Publish(ctx, admin, 0, cfg); err != nil {
+		t.Fatal(err)
+	}
+	status, err := pinned.Status(ctx, admin)
+	if err != nil || !status.Ready || !status.ApprovalRequired || len(pinned.Models()) != 1 {
+		t.Fatal("approved subset not active", err)
+	}
+	for _, change := range []func(*provider.Config){
+		func(c *provider.Config) { c.Models[0].ResponseMode = "both" },
+		func(c *provider.Config) { c.Models[0].AccountRef = "other" },
+		func(c *provider.Config) { c.Models[0].DeploymentID = "other" },
+		func(c *provider.Config) { c.Models[0].InputPerMillion++ },
+		func(c *provider.Config) { c.Models[0].Residency.EvidenceRef = "other" },
+		func(c *provider.Config) { c.DeploymentResidency.EvidenceRef = "other" },
+	} {
+		altered := cfg
+		altered.Models = append([]provider.Model(nil), cfg.Models...)
+		change(&altered)
+		if err = pinned.Publish(ctx, admin, 1, altered); !errors.Is(err, provider.ErrConfigurationInvalid) {
+			t.Fatalf("unexpected approval result: %v", err)
+		}
+	}
+	// A second node with no inventory publishes a valid, but locally unapproved, configuration.
+	cfg.Models[0].UpstreamModel = "other"
+	if err = manager.Publish(ctx, admin, 1, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if pinned.Ready() || len(pinned.Models()) != 0 {
+		t.Fatal("drifted configuration visible")
+	}
+	if _, ok := pinned.Find(cfg.Models[0].ID); ok {
+		t.Fatal("drifted deployment usable")
+	}
+}
