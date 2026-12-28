@@ -22,6 +22,13 @@ git -C "$iam" archive "$iam_sha" | tar -xf - -C "$work/iam"
   test "$(go env GOOS)-$(go env GOARCH)" = linux-amd64
   test "$(go env GOVERSION)" = "go$(cat .go-version)"
   python3 -m unittest discover -s scripts -p 'test_*.py'
+  if [[ -z "${LITELLM_LAB_PYTHON:-}" ]]; then
+    python3 -m venv "$work/sdk"
+    export LITELLM_LAB_PYTHON="$work/sdk/bin/python"
+    "$LITELLM_LAB_PYTHON" -m pip install --only-binary=:all: -r scripts/litellm-lab-requirements.txt
+  fi
+  export LITELLM_LAB_PYTHON
+  "$LITELLM_LAB_PYTHON" -m pip check
   GOFLAGS="-buildvcs=false" AIGW_VERIFY_WEB=1 AIGW_GO_TEST_TIMEOUT=480s bash scripts/verify.sh | tee "$work/verify.log"
   if grep -Eq -- '--- SKIP:' "$work/verify.log"; then echo 'Skipped tests' >&2; exit 1; fi
   mkdir -p bin

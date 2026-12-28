@@ -1,4 +1,4 @@
-# V5.32 双仓发版与回退手册
+# V5.33 双仓发版与回退手册
 
 ## 124. 联合发布候选包
 
@@ -6,7 +6,7 @@
 
 网关脚本 scripts/build-release.sh 将两个干净仓库的 HEAD 固定为完整提交号，从 Git 归档构建 Linux amd64 版本。构建机使用 Go 1.27.3、Node 24、JDK 21、Maven 3.9、Python 3.12、Docker 和 Playwright Chromium。IAM_TEST_JDBC 必须指向独立的 PostgreSQL 测试库，网关测试默认创建一次性容器。不要使用生产连接。VITE_KEYCLOAK_URL 传入目标环境的 HTTPS Keycloak 源地址，不含路径、查询串和尾斜杠。身份入口编译进控制台，换环境须重建。
 
-在网关目录先在虚拟环境执行 python3 -m pip install -r ../agent-iam/connectors/requirements.txt，再执行 bash scripts/build-release.sh v5.32.0-rc.1 ../agent-iam /tmp/release.zip。输出路径须为新文件。CI 可在工作流进入默认分支后手动运行 Build reviewed release candidate，指定受信任分支、版本号、已评审的 IAM 提交号和 Keycloak 源地址。私有 IAM 仓库需为 IAM_READ_TOKEN 设置仅该库内容读取权限。工作流只上传制品，不创建标签、不向生产主机推送。
+在网关目录先在虚拟环境执行 python3 -m pip install -r ../agent-iam/connectors/requirements.txt，再执行 bash scripts/build-release.sh v5.33.0-rc.1 ../agent-iam /tmp/release.zip。输出路径须为新文件。CI 可在工作流进入默认分支后手动运行 Build reviewed release candidate，指定受信任分支、版本号、已评审的 IAM 提交号和 Keycloak 源地址。私有 IAM 仓库需为 IAM_READ_TOKEN 设置仅该库内容读取权限。工作流只上传制品，不创建标签、不向生产主机推送。
 
 |交付项|内容|放行条件|
 |---|---|---|
@@ -329,3 +329,11 @@ V5.32 沿用三家国内供应商固定地址，在现有供应商配置中登�
 ### 140.3 交付边界
 
 供应商协议测试使用模拟上游，真实合同和数据驻留按第 139 章核验。LiteLLM 仍为可选适配评估对象，不对生产开放第二入口。对 Agent 和 MCP 的身份、工具、审批与强制范围校验保持不变。
+
+## 141. 本机 LiteLLM 适配与发布验收
+
+### 141.1 路由边界和结算
+
+静态清单模式可选启用私有 Unix 套接字。Go 保留身份、策略、预算及审计控制，Python 适配服务持有供应商密钥。双方以清单原始字节的 SHA-256 核对版本。版本不符、套接字不可用或权限异常时禁止回退直连。
+
+候选包构建运行真实 SDK 与本地模拟供应商的 JSON、SSE 和异常回归。已发出但缺少可信原始用量的请求保留待核对状态，禁止自动重试。上线前按 [部署与回滚说明](litellm-bridge.md) 完成真实供应商验收。

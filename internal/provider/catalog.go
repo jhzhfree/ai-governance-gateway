@@ -87,12 +87,13 @@ func MockInfo() ModelInfo {
 }
 
 type Route struct {
-	model       Model
-	profile     Profile
-	key         string
-	client      *http.Client
-	deployment  Residency
-	fingerprint string
+	inventoryHash string
+	model         Model
+	profile       Profile
+	key           string
+	client        *http.Client
+	deployment    Residency
+	fingerprint   string
 }
 
 func (Route) String() string   { return "[supplier route; credentials redacted]" }
@@ -121,7 +122,10 @@ func ReadConfig(path string) (Config, error) {
 	return DecodeConfig(data)
 }
 func New(cfg Config, getenv func(string) string, transport *http.Client) (*Catalog, error) {
-	if cfg.Version != 1 || !cfg.DeploymentResidency.valid(time.Now()) || len(cfg.Models) < 1 || len(cfg.Models) > 32 || getenv == nil {
+	return newCatalog(cfg, getenv, transport, "")
+}
+func newCatalog(cfg Config, getenv func(string) string, transport *http.Client, inventoryHash string) (*Catalog, error) {
+	if cfg.Version != 1 || !cfg.DeploymentResidency.valid(time.Now()) || len(cfg.Models) < 1 || len(cfg.Models) > 32 || (getenv == nil && inventoryHash == "") {
 		return nil, errors.New("provider configuration requires current mainland deployment/storage residency evidence and 1–32 models")
 	}
 	client := &http.Client{Timeout: 120 * time.Second}
@@ -161,9 +165,16 @@ func New(cfg Config, getenv func(string) string, transport *http.Client) (*Catal
 		if _, exists := catalog.routes[m.ID]; exists {
 			return nil, errors.New("duplicate model alias")
 		}
-		key := getenv(p.KeyEnvironment)
-		if strings.TrimSpace(key) == "" || len(key) > 8192 || strings.IndexFunc(key, func(r rune) bool { return r < 33 || r > 126 }) >= 0 {
-			return nil, errors.New("required supplier credential unavailable or invalid: " + p.KeyEnvironment)
+		var key string
+		if inventoryHash != "" {
+			if !registered {
+				return nil, errors.New("local adapter requires registered models")
+			}
+		} else {
+			key = getenv(p.KeyEnvironment)
+			if strings.TrimSpace(key) == "" || len(key) > 8192 || strings.IndexFunc(key, func(r rune) bool { return r < 33 || r > 126 }) >= 0 {
+				return nil, errors.New("required supplier credential unavailable or invalid: " + p.KeyEnvironment)
+			}
 		}
 		// Exclude residency review dates from the immutable price/route identity.
 		canonical, _ := json.Marshal(struct {
@@ -175,8 +186,11 @@ func New(cfg Config, getenv func(string) string, transport *http.Client) (*Catal
 			resource, _ := json.Marshal([3]string{m.AccountRef, m.DeploymentID, m.ResponseMode})
 			canonical = append(canonical, resource...)
 		}
+		if inventoryHash != "" {
+			canonical = append(canonical, []byte("litellm-unix-v1")...)
+		}
 		digest := sha256.Sum256(canonical)
-		route := &Route{m, p, key, client, cfg.DeploymentResidency, m.ID + "@" + m.PriceVersion + "#" + hex.EncodeToString(digest[:])}
+		route := &Route{inventoryHash, m, p, key, client, cfg.DeploymentResidency, m.ID + "@" + m.PriceVersion + "#" + hex.EncodeToString(digest[:])}
 		if _, err := route.Bound(int(m.MaxOutputTokens)); err != nil {
 			return nil, err
 		}

@@ -57,6 +57,10 @@ GO_BIN="$go_bin" bash scripts/check-go-api.sh
 "$go_bin" vet -mod=readonly ./api/... ./cmd/... ./internal/...
 "$go_bin" test -mod=readonly -race -count=1 -timeout="${AIGW_GO_TEST_TIMEOUT:-120s}" -v ./api/... ./cmd/... ./internal/...
 
+if [[ -n "${LITELLM_LAB_PYTHON:-}" ]]; then
+  "$go_bin" test -mod=readonly -race -tags=litellm_lab -run '^Test(LiteLLMContract|LocalBridge)$' -count=1 -timeout=180s -v ./internal/gateway
+fi
+
 if [[ "${AIGW_VERIFY_WEB:-0}" == 1 ]]; then
   npm --prefix web ci --no-audit --no-fund
   npm --prefix web run api:check

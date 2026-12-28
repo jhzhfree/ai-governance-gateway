@@ -15,6 +15,7 @@ BINS = {'bin/' + name for name in ('gateway', 'guardrails', 'migrate', 'aigw')}
 REQUIRED = BINS | {'iam/control-plane.jar', 'iam/web/index.html', 'web/dist/index.html',
                    'connectors/coverage_watch.py', 'connectors/asset_sync.py',
                    'connectors/workflow_inventory.py', 'ops/fleet_status.py', 'ops/rollout.py'}
+BRIDGE = {'ops/litellm_bridge.py', 'ops/litellm-lab-requirements.txt'}
 INDEX = 'release.json'
 
 
@@ -55,7 +56,7 @@ def pack(gateway, iam, output, meta):
     jar, = (iam/'control-plane/target').glob('control-plane-*.jar')
     files['iam/control-plane.jar'] = jar
     check_migrations(jar, meta["iam_schema"])
-    for name in REQUIRED:
+    for name in REQUIRED | BRIDGE:
         if name.startswith('connectors/'):
             files[name] = iam/name
         elif name.startswith('ops/'):
@@ -95,8 +96,10 @@ def verify(path, checksum, target=None):
             manifest = json.loads(archive.read(INDEX))
             metadata(manifest)
             require(REQUIRED <= set(names) == set(manifest['files']) | {INDEX}, 'file list mismatch')
+            # Older bundles have neither optional adapter file.
+            require(not BRIDGE.intersection(names) or BRIDGE.issubset(names), 'incomplete adapter')
             for name in names:
-                require(name in REQUIRED or name == INDEX or re.fullmatch(
+                require(name in REQUIRED or name in BRIDGE or name == INDEX or re.fullmatch(
                     r'(web/dist|iam/web)/assets/[\w.-]+\.(js|css|svg|woff2|png)', name), 'unexpected path')
                 data = archive.read(name)
                 if name != INDEX:

@@ -39,13 +39,16 @@ import (
 type config struct {
 	authMode                                      string
 	database, issuer, audience, upstream, listen  string
-	providerConfig, approvedProviders             string
+	providerConfig, approvedProviders, liteSocket string
 	initSchema, mockOnly                          bool
 	browserOrigin, clientID, clientSecret, webDir string
 	allowLoopbackHTTP                             bool
 }
 
 func (c config) validate() error {
+	if c.liteSocket != "" && c.providerConfig == "" {
+		return errors.New("LiteLLM requires an explicit static provider inventory")
+	}
 	if c.approvedProviders != "" && (c.mockOnly || c.providerConfig != "") {
 		return errors.New("approved providers require database routing")
 	}
@@ -94,7 +97,13 @@ func run(ctx context.Context, c config) error {
 	ledger := budget.New(pool)
 	store := control.New(pool)
 	var providers provider.Routing
-	if c.providerConfig != "" {
+	if c.liteSocket != "" {
+		providers, err = provider.LocalCatalog(c.providerConfig, c.liteSocket)
+		if err != nil {
+			return err
+		}
+		store = control.NewWithCatalog(pool, providers)
+	} else if c.providerConfig != "" {
 		cfg, err := provider.ReadConfig(c.providerConfig)
 		if err != nil {
 			return err
@@ -271,6 +280,7 @@ func main() {
 	flag.BoolVar(&c.initSchema, "migrate", false, "apply embedded database migrations before development startup")
 	flag.BoolVar(&c.initSchema, "init-schema", false, "deprecated alias for --migrate; includes legacy schema validation")
 	flag.BoolVar(&c.mockOnly, "mock-only", false, "test-only mock service; additionally requires AIGW_TEST_MODE=1")
+	flag.StringVar(&c.liteSocket, "litellm-socket", "", "opt-in local SDK bridge for registered static routes only")
 	flag.StringVar(&c.approvedProviders, "approved-providers", "", "pin database routes to a reviewed mainland provider configuration")
 	flag.StringVar(&c.providerConfig, "providers", "", "explicit mainland provider configuration file; mutually exclusive with --mock-only")
 	flag.StringVar(&c.webDir, "web-dir", "web/dist", "built console assets directory")

@@ -75,6 +75,9 @@ func (r *Route) Open(ctx context.Context, req Request) (*http.Response, error) {
 	if !r.Ready() {
 		return nil, errors.New("mainland residency review expired")
 	}
+	if r.inventoryHash != "" {
+		return r.openLocal(ctx, req)
+	}
 	payload := map[string]any{"model": r.model.UpstreamModel, "max_tokens": req.MaxTokens, "stream": req.Stream, "messages": req.Messages}
 	if req.Stream && r.profile.IncludeUsage {
 		payload["stream_options"] = map[string]bool{"include_usage": true}

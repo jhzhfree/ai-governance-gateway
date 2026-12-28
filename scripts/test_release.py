@@ -66,6 +66,10 @@ test ! -e "$(dirname "$0")/fail-$1" || ! grep -q 'v2.0.0' "$2/release.json"
                 release.rehearse(*self.make('v1.2.0'))
             run.assert_not_called()
 
+    def test_partial_bridge_rejected(self):
+        with self.assertRaisesRegex(ValueError, 'incomplete adapter'):
+            release.verify(*self.make(extra='ops/litellm_bridge.py'))
+
     def test_integrity(self):
         with self.assertRaises(ValueError):
             release.verify(self.make()[0],'0'*64)

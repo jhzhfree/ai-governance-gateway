@@ -24,6 +24,11 @@ class Fixture(BaseHTTPRequestHandler):
             self.send_error(400)
             return
         prompt = body["messages"][0]["content"]
+        if prompt == "redirect":
+            self.send_response(307)
+            self.send_header("Location","/v1/chat/completions")
+            self.end_headers()
+            return
         if prompt == "rate-limit":
             self.send_response(429)
             self.send_header("Content-Type", "application/json")
@@ -44,13 +49,17 @@ class Fixture(BaseHTTPRequestHandler):
             for event in [dict(choices=[dict(index=0, delta=answer, finish_reason=None)]),
                           dict(choices=[dict(index=0, delta={}, finish_reason="stop")]),
                           dict(choices=[], usage=usage)]:
+                if "usage" in event and prompt == "missing":
+                    continue
                 self.wfile.write(("data: "+json.dumps(base | event)+"\n\n").encode())
+            if prompt == "truncated":
+                return
             self.wfile.write(b"data: [DONE]\n\n")
         else:
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
-            self.wfile.write(json.dumps(dict(**base, object="chat.completion", usage=usage,
+            self.wfile.write(json.dumps(dict(**base, object="chat.completion", usage=None if prompt == "missing" else usage,
                 choices=[dict(index=0, message=answer, finish_reason="stop")])).encode())
 
 
