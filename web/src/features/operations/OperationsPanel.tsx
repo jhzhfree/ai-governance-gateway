@@ -145,7 +145,9 @@ export function OperationsPanel({
       <section className="panel governance-panel">
         <div className="panel-heading">
           <div>
-            <h2>执行与预算核查</h2>
+            <h2 id="runtime-recovery" tabIndex={-1}>
+              执行与预算核查
+            </h2>
             <p>只读快照。租约到期不代表供应商已停止或费用为零；需核对供应商账单后另行处置。</p>
           </div>
           <label>

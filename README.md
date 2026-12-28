@@ -1,5 +1,7 @@
 # ai-governance-gateway
 
+[V5.35 开发中 · 项目运营驾驶舱](docs/release.md#148-项目运营驾驶舱) · 异常路由、开放占额、实例错误率和 P95 耗时区间。
+
 [V5.35 开发中 · Go 推理 SDK](docs/inference-failover.md) · 仅在主路由明确熔断且尚未派发时尝试指定备用模型。
 
 [V5.34 RC1 · 路由切换与签名复核](docs/provider-review.md) · 绑定部署、版本和完整配置，回退需重新签发。

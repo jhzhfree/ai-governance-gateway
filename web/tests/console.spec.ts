@@ -1,3 +1,4 @@
+import { latency } from '../src/features/operations/latency';
 import { breakdown } from '../src/features/operations/costSummary';
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
@@ -286,6 +287,19 @@ test('mainland catalog authorizes three suppliers and preserves CNY accounting',
   await page.getByRole('button', { name: '刷新运行状态' }).click();
   await expect(circuits.getByText('放行中预警', { exact: true })).toBeVisible();
   await expect(circuits.getByText('4 / 5', { exact: true })).toBeVisible();
+  const overview = page.getByRole('region', { name: '项目运营驾驶舱' });
+  await expect(overview.getByText('3 次请求')).toBeVisible();
+  await expect(overview.getByRole('listitem')).toHaveCount(7);
+  await expect(overview.getByText(/发现连续故障/)).toBeVisible();
+  await overview.screenshot({ path: '/tmp/aigw-ops-overview535.png' });
+  await overview.getByRole('button', { name: /定位异常路由/ }).click();
+  await expect(supplierFilter).toHaveValue('');
+  await expect(circuits).toBeFocused();
+  await expect(circuits.getByText('aliyun/fixture')).toBeVisible();
+  await overview.getByRole('button', { name: /执行与预算核查/ }).click();
+  await expect(page.getByRole('heading', { name: '执行与预算核查' })).toBeFocused();
+  await overview.getByRole('button', { name: /查看请求统计/ }).click();
+  await expect(page.getByRole('heading', { name: '当前实例 HTTP 观测' })).toBeFocused();
   await expect(page.getByText(/请求量：3/)).toBeVisible();
   await page.reload();
   await expect(circuits.getByRole('cell', { name: '正常放行', exact: true })).toHaveCount(3);
@@ -1437,4 +1451,14 @@ test('cost ranking retains exact integers, separates currencies and excludes hol
   expect(mock.items[0].basisPoints).toBeNull();
   expect(breakdown(rows, 'model')[0].items).toHaveLength(3);
   expect(breakdown([], 'model')).toEqual([]);
+});
+
+test('latency bands preserve overflow and nearest rank', () => {
+  const timing = latency(20, [1, 2, 4, 10, 19, 19]);
+  expect(timing?.p95).toBe('5–30 s');
+  expect(timing?.segments.map((item) => item.count)).toEqual([1, 1, 2, 6, 9, 0, 1]);
+  expect(latency(21, [1, 2, 4, 10, 19, 19])?.p95).toBe('>120 s');
+  expect(latency(0, [0, 0, 0, 0, 0, 0])).toBeNull();
+  expect(latency(20, [1, 2, 4, 3, 19, 19])).toBeNull();
+  expect(latency(20, [1, 2, 4, 10, 19, 21])).toBeNull();
 });

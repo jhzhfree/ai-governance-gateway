@@ -1452,3 +1452,110 @@ fieldset.model-selection {
   background: #16735c;
   border-radius: 5px;
 }
+.ops-overview {
+  margin: 16px 20px 24px;
+  border: 1px solid #d4e5e0;
+  border-radius: 14px;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+.ops-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  background: linear-gradient(105deg, #123c38, #176453);
+  color: white;
+  padding: 14px 18px;
+}
+.ops-title strong {
+  font-size: 16px;
+}
+.ops-title span {
+  font-size: 12px;
+  color: #ddf7ee;
+}
+.ops-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(166px, 100%), 1fr));
+  gap: 1px;
+  background: #dce9e5;
+}
+.ops-cards > div {
+  display: grid;
+  background: #f6faf9;
+  gap: 4px;
+  padding: 14px 16px;
+  color: #415e59;
+  overflow-wrap: anywhere;
+}
+.ops-cards strong {
+  font-size: 21px;
+  color: #153e37;
+}
+.ops-cards small {
+  font-size: 13px;
+}
+.ops-cards button {
+  background: none;
+  border: none;
+  padding: 0;
+  text-align: left;
+  color: #09634f;
+  cursor: pointer;
+  font-weight: 600;
+}
+.ops-cards button:hover {
+  text-decoration: underline;
+}
+.ops-latency {
+  padding: 12px 18px;
+  color: #3a504f;
+}
+.ops-latency ol {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr));
+  gap: 6px 32px;
+  padding: 0;
+  margin: 12px 0 0;
+}
+.ops-latency li {
+  display: grid;
+  grid-template-columns: 92px 1fr minmax(28px, auto);
+  align-items: center;
+  gap: 8px;
+}
+.ops-latency li span:nth-child(2) {
+  background: #e6efed;
+  height: 8px;
+  border-radius: 8px;
+}
+.ops-latency i {
+  display: block;
+  background: #167461;
+  height: 100%;
+  border-radius: 8px;
+}
+.ops-latency li b {
+  text-align: right;
+}
+.ops-guidance {
+  padding: 10px 18px;
+  color: #384f52;
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 520px) {
+  .ops-overview {
+    margin: 12px 8px;
+  }
+  .ops-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ops-cards > div {
+    padding: 10px;
+  }
+  .ops-cards strong {
+    font-size: 17px;
+  }
+}

@@ -1,3 +1,5 @@
+import { OperationsOverview } from './OperationsOverview';
+import { bounds } from './latency';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Tag } from 'tdesign-react';
@@ -56,6 +58,14 @@ export function RuntimePanel({
       {query.isPending && <p role="status">正在读取运行状态…</p>}
       {data && (
         <>
+          {query.error && <p role="alert">刷新失败，以下为上次快照。</p>}
+          <OperationsOverview
+            data={data}
+            showIssues={() => {
+              setSupplier('');
+              setAlerts(true);
+            }}
+          />
           <div className="route-tools">
             <label>
               供应商筛选{' '}
@@ -94,8 +104,14 @@ export function RuntimePanel({
               暂停或探测 <strong>{paused.length}</strong>
             </span>
           </div>
-          {query.error && <p role="alert">刷新失败，以下为上次快照。</p>}
-          <div className="table-scroll" role="region" aria-label="供应商熔断状态表" tabIndex={0}>
+
+          <div
+            className="table-scroll"
+            role="region"
+            id="runtime-routes"
+            aria-label="供应商熔断状态表"
+            tabIndex={0}
+          >
             <table>
               <thead>
                 <tr>
@@ -166,7 +182,9 @@ export function RuntimePanel({
             全周期开放占额：{data.open_holds} 笔 / {data.held_amount} 最小账本单位 · 执行未结束：
             {data.unfinished_executions} 笔。熔断恢复不会释放这些占额。
           </p>
-          <h3>当前实例 HTTP 观测</h3>
+          <h3 id="runtime-http" tabIndex={-1}>
+            当前实例 HTTP 观测
+          </h3>
           {!metrics ? (
             <p>当前实例监控不可用。</p>
           ) : (
@@ -210,7 +228,7 @@ export function RuntimePanel({
                           </tr>
                         </thead>
                         <tbody>
-                          {[100, 500, 1000, 5000, 30000, 120000].map((bound, i) => (
+                          {bounds.map((bound, i) => (
                             <tr key={bound}>
                               <td>≤ {bound} ms</td>
                               <td>{counters.buckets[i]}</td>
