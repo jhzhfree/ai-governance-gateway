@@ -1,5 +1,7 @@
 # ai-governance-gateway
 
+[V5.35 开发中 · Go 推理 SDK](docs/inference-failover.md) · 仅在主路由明确熔断且尚未派发时尝试指定备用模型。
+
 [V5.34 RC1 · 路由切换与签名复核](docs/provider-review.md) · 绑定部署、版本和完整配置，回退需重新签发。
 
 [V5.34 RC1 · 熔断与恢复通知](docs/monitoring.md#供应商熔断与恢复通知) · 跨实例事件去重、监控规则和验证样例。

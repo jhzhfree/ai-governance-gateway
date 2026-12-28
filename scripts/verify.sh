@@ -10,7 +10,7 @@ if ! "$go_bin" version >/dev/null 2>&1; then
   exit 1
 fi
 gofmt_bin="$("$go_bin" env GOROOT)/bin/gofmt"
-formatting="$(find api cmd internal -name '*.go' -print0 | xargs -0 "$gofmt_bin" -l)"
+formatting="$(find api cmd internal sdk -name '*.go' -print0 | xargs -0 "$gofmt_bin" -l)"
 if [[ -n "$formatting" ]]; then
   echo "Run gofmt on:" >&2
   echo "$formatting" >&2
@@ -54,8 +54,8 @@ fi
 
 "$go_bin" mod verify
 GO_BIN="$go_bin" bash scripts/check-go-api.sh
-"$go_bin" vet -mod=readonly ./api/... ./cmd/... ./internal/...
-"$go_bin" test -mod=readonly -race -count=1 -timeout="${AIGW_GO_TEST_TIMEOUT:-120s}" -v ./api/... ./cmd/... ./internal/...
+"$go_bin" vet -mod=readonly ./api/... ./cmd/... ./internal/... ./sdk/...
+"$go_bin" test -mod=readonly -race -count=1 -timeout="${AIGW_GO_TEST_TIMEOUT:-120s}" -v ./api/... ./cmd/... ./internal/... ./sdk/...
 
 if [[ -n "${LITELLM_LAB_PYTHON:-}" ]]; then
   "$go_bin" test -mod=readonly -race -tags=litellm_lab -run '^Test(LiteLLMContract|LocalBridge)$' -count=1 -timeout=180s -v ./internal/gateway
