@@ -12674,7 +12674,9 @@
           "model",
           "provider",
           "state",
-          "retry_after"
+          "retry_after",
+          "failures",
+          "threshold"
         ],
         "properties": {
           "model": {
@@ -12698,6 +12700,15 @@
               "open",
               "half_open"
             ]
+          },
+          "failures": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Shared route failure count capped at threshold. Neutral outcomes do not reset it."
+          },
+          "threshold": {
+            "type": "integer",
+            "minimum": 1
           },
           "retry_after": {
             "type": "integer",

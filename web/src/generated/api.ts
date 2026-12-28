@@ -2091,6 +2091,9 @@ export interface components {
             provider: "mock" | "aliyun" | "volcengine" | "zhipu";
             /** @enum {string} */
             state: "not_applicable" | "unobserved" | "closed" | "open" | "half_open";
+            /** @description Shared route failure count capped at threshold. Neutral outcomes do not reset it. */
+            failures: number;
+            threshold: number;
             retry_after: number;
         };
         HTTPCounters: {

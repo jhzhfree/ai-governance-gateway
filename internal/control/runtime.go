@@ -15,6 +15,8 @@ type RouteStatus struct {
 	Provider   string `json:"provider"`
 	State      string `json:"state"`
 	RetryAfter int    `json:"retry_after"`
+	Failures   int    `json:"failures"`
+	Threshold  int    `json:"threshold"`
 }
 type Runtime struct {
 	ObservedAt           time.Time         `json:"observed_at"`
@@ -64,7 +66,7 @@ func (s *Store) Runtime(ctx context.Context, p identity.Principal, org, project 
 					return err
 				}
 			}
-			v.Models = append(v.Models, RouteStatus{model.ID, model.Provider, status.State, status.RetryAfter})
+			v.Models = append(v.Models, RouteStatus{model.ID, model.Provider, status.State, status.RetryAfter, status.Failures, circuit.Threshold})
 		}
 		return tx.QueryRow(ctx, `SELECT count(*) FILTER(WHERE r.state IN ('reserved','dispatched','uncertain')),COALESCE(sum(r.reserved) FILTER(WHERE r.state IN ('reserved','dispatched','uncertain')),0)::text,count(*) FILTER(WHERE a.outcome='unfinished') FROM budget_reservations r LEFT JOIN inference_attempts a USING(request_id) WHERE r.organization_id=$1 AND r.project_id=$2`, org, project).Scan(&v.OpenHolds, &v.HeldAmount, &v.UnfinishedExecutions)
 	})

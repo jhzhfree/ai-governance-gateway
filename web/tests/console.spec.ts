@@ -264,6 +264,27 @@ test('mainland catalog authorizes three suppliers and preserves CNY accounting',
   await expect(page.getByRole('heading', { name: '供应商运行状态' })).toBeVisible();
   const circuits = page.getByRole('region', { name: '供应商熔断状态表' });
   await expect(circuits.getByRole('cell', { name: '正常放行', exact: true })).toHaveCount(3);
+  await expect(circuits.getByText('0 / 5', { exact: true })).toHaveCount(3);
+  const supplierFilter = page.getByLabel('供应商筛选', { exact: true });
+  await supplierFilter.selectOption('aliyun');
+  await expect(circuits.getByText('aliyun/fixture', { exact: true })).toBeVisible();
+  await expect(circuits.getByText('0 / 5', { exact: true })).toHaveCount(1);
+  await page.getByLabel('仅看异常').check();
+  await expect(page.getByText('没有符合筛选条件的路由。')).toBeVisible();
+  // Exercise the warning state without sending extra billable model calls.
+  await page.route(
+    '**/runtime',
+    async (route) => {
+      const response = await route.fetch();
+      const snapshot = await response.json();
+      snapshot.models.find((m: { provider: string }) => m.provider === 'aliyun').failures = 4;
+      await route.fulfill({ response, json: snapshot });
+    },
+    { times: 1 },
+  );
+  await page.getByRole('button', { name: '刷新运行状态' }).click();
+  await expect(circuits.getByText('放行中预警', { exact: true })).toBeVisible();
+  await expect(circuits.getByText('4 / 5', { exact: true })).toBeVisible();
   await expect(page.getByText(/请求量：3/)).toBeVisible();
   await page.reload();
   await expect(circuits.getByRole('cell', { name: '正常放行', exact: true })).toHaveCount(3);

@@ -98,6 +98,19 @@ func TestNeutralAndSuccessClassificationAndReadOnlySnapshot(t *testing.T) {
 	ctx := context.Background()
 	s := circuit.New(pool)
 	key := "classification"
+	check := func(state string, failures int) {
+		t.Helper()
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(ctx)
+		got, err := circuit.Read(ctx, tx, key, time.Now())
+		if err != nil || got.State != state || got.Failures != failures {
+			t.Fatalf("snapshot %+v, err %v, want %s/%d", got, err, state, failures)
+		}
+	}
+	check("unobserved", 0)
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -117,7 +130,9 @@ func TestNeutralAndSuccessClassificationAndReadOnlySnapshot(t *testing.T) {
 		complete(t, acquire(t, s, key), circuit.Failure)
 	}
 	complete(t, acquire(t, s, key), circuit.Neutral)
+	check("closed", 4)
 	complete(t, acquire(t, s, key), circuit.Success)
+	check("closed", 0)
 	for i := 0; i < 4; i++ {
 		complete(t, acquire(t, s, key), circuit.Failure)
 	}
@@ -126,6 +141,7 @@ func TestNeutralAndSuccessClassificationAndReadOnlySnapshot(t *testing.T) {
 	if _, err := s.Acquire(ctx, key); err == nil {
 		t.Fatal("threshold did not open circuit")
 	}
+	check("open", circuit.Threshold)
 	if _, err := pool.Exec(ctx, `UPDATE supplier_circuits SET retry_at=clock_timestamp()-interval '1 second'`); err != nil {
 		t.Fatal(err)
 	}

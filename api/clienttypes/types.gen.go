@@ -1660,10 +1660,13 @@ type RotateBudgetPeriod struct {
 
 // RouteStatus defines model for RouteStatus.
 type RouteStatus struct {
+	// Failures Shared route failure count capped at threshold. Neutral outcomes do not reset it.
+	Failures   int                 `json:"failures"`
 	Model      string              `json:"model"`
 	Provider   RouteStatusProvider `json:"provider"`
 	RetryAfter int                 `json:"retry_after"`
 	State      RouteStatusState    `json:"state"`
+	Threshold  int                 `json:"threshold"`
 }
 
 // RouteStatusProvider defines model for RouteStatus.Provider.

@@ -1,5 +1,7 @@
 # ai-governance-gateway
 
+[V5.34 开发中 · 供应商故障预警](docs/release.md#142-供应商故障预警) · 项目授权路由的共享故障计数与异常筛选。
+
 [V5.33 本机 LiteLLM 适配](docs/litellm-bridge.md) · 可选启用，核对供应商原始用量。
 
 [V5.32 模型登记与主机独立审核](docs/mainland-providers.md) · 账户引用、部署编号、别名及 JSON / SSE 能力控制。

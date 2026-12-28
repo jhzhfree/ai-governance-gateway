@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Tag } from 'tdesign-react';
 import { api, type Runtime } from '../../api';
@@ -17,11 +18,20 @@ export function RuntimePanel({
   identity: string[];
   projectPath: string;
 }) {
+  const [supplier, setSupplier] = useState('');
+  const [alerts, setAlerts] = useState(false);
+  const [live, setLive] = useState(false);
   const query = useQuery({
+    refetchInterval: live ? 15000 : false,
     queryKey: [...identity, projectPath, 'runtime'],
     queryFn: ({ signal }) => api<Runtime>(`${projectPath}/runtime`, { signal }),
   });
   const data = query.data;
+  const models = data?.models ?? [];
+  const selected = models.filter((m) => !supplier || m.provider === supplier);
+  const warning = selected.filter((m) => m.state === 'closed' && m.failures > 0);
+  const paused = selected.filter((m) => m.state === 'open' || m.state === 'half_open');
+  const visible = alerts ? [...paused, ...warning] : selected;
   const metrics = data?.instance;
   const counters = metrics?.counters;
   return (
@@ -29,7 +39,9 @@ export function RuntimePanel({
       <div className="panel-heading">
         <div>
           <h2>供应商运行状态</h2>
-          <p>连续 5 次供应商故障后暂停 30 秒，再由下一条新请求进行单次探测。刷新不会调用供应商。</p>
+          <p>
+            连续供应商故障达到阈值后暂停 30 秒，再由下一条新请求进行单次探测。刷新不会调用供应商。
+          </p>
         </div>
         <Button
           loading={query.isFetching}
@@ -44,6 +56,45 @@ export function RuntimePanel({
       {query.isPending && <p role="status">正在读取运行状态…</p>}
       {data && (
         <>
+          <div className="route-tools">
+            <label>
+              供应商筛选{' '}
+              <select
+                aria-label="供应商筛选"
+                value={supplier}
+                onChange={(e) => setSupplier(e.target.value)}
+              >
+                <option value="">全部供应商</option>
+                {[...new Set(models.map((m) => m.provider))].sort().map((name) => (
+                  <option key={name}>{name}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={alerts}
+                onChange={(e) => setAlerts(e.target.checked)}
+              />{' '}
+              仅看异常
+            </label>
+            <label>
+              <input type="checkbox" checked={live} onChange={(e) => setLive(e.target.checked)} />{' '}
+              每 15 秒刷新
+            </label>
+          </div>
+          <div className="route-summary" aria-label="供应商路由概览">
+            <span>
+              授权路由 <strong>{selected.length}</strong>
+            </span>
+            <span>
+              放行中预警 <strong>{warning.length}</strong>
+            </span>
+            <span>
+              暂停或探测 <strong>{paused.length}</strong>
+            </span>
+          </div>
+          {query.error && <p role="alert">刷新失败，以下为上次快照。</p>}
           <div className="table-scroll" role="region" aria-label="供应商熔断状态表" tabIndex={0}>
             <table>
               <thead>
@@ -51,11 +102,12 @@ export function RuntimePanel({
                   <th>授权模型</th>
                   <th>供应商</th>
                   <th>共享熔断状态</th>
+                  <th>连续故障 / 阈值</th>
                   <th>等待提示</th>
                 </tr>
               </thead>
               <tbody>
-                {data.models.map((model) => (
+                {visible.map((model) => (
                   <tr key={model.model}>
                     <td>{model.model}</td>
                     <td>{model.provider}</td>
@@ -66,12 +118,34 @@ export function RuntimePanel({
                           model.state === 'open'
                             ? 'danger'
                             : model.state === 'closed'
-                              ? 'success'
+                              ? model.failures > 0
+                                ? 'warning'
+                                : 'success'
                               : 'default'
                         }
                       >
-                        {stateNames[model.state]}
+                        {model.state === 'closed' && model.failures > 0
+                          ? '放行中预警'
+                          : stateNames[model.state]}
                       </Tag>
+                    </td>
+                    <td>
+                      {model.state === 'not_applicable' || model.state === 'unobserved' ? (
+                        '—'
+                      ) : (
+                        <span className="route-failure">
+                          <meter
+                            min={0}
+                            max={model.threshold}
+                            low={1}
+                            high={model.threshold}
+                            optimum={0}
+                            value={model.failures}
+                            aria-label={model.model + ' 连续故障'}
+                          />
+                          {model.failures} / {model.threshold}
+                        </span>
+                      )}
                     </td>
                     <td>
                       {model.retry_after > 0
@@ -85,6 +159,8 @@ export function RuntimePanel({
               </tbody>
             </table>
           </div>
+          {models.length > 0 && visible.length === 0 && <p>没有符合筛选条件的路由。</p>}
+          <p>故障按共享路由累计，成功后清零。筛选仅影响路由表和概览。</p>
           {data.models.length === 0 && <p>当前项目没有可用的授权模型。</p>}
           <p>
             全周期开放占额：{data.open_holds} 笔 / {data.held_amount} 最小账本单位 · 执行未结束：

@@ -37,13 +37,14 @@ func (d *Denied) Error() string { return "supplier circuit open" }
 type Snapshot struct {
 	State      string `json:"state"`
 	RetryAfter int    `json:"retry_after"`
+	Failures   int    `json:"failures"`
 }
 type Store struct{ pool *pgxpool.Pool }
 
 func New(pool *pgxpool.Pool) *Store { return &Store{pool} }
 func Read(ctx context.Context, tx pgx.Tx, key string, at time.Time) (v Snapshot, err error) {
 	var until *time.Time
-	err = tx.QueryRow(ctx, `SELECT state,retry_at FROM supplier_circuits WHERE route_key=$1`, key).Scan(&v.State, &until)
+	err = tx.QueryRow(ctx, `SELECT state,retry_at,failures FROM supplier_circuits WHERE route_key=$1`, key).Scan(&v.State, &until, &v.Failures)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Snapshot{State: "unobserved"}, nil
 	}
