@@ -9,6 +9,23 @@ test('login, organization, project, one-time key and revocation', async ({ page 
   await page.goto('/');
   await page.getByRole('link', { name: /使用组织账号登录/ }).click();
   await expect(page.getByRole('heading', { name: '项目概览.' })).toBeVisible();
+  if (process.env.AIGW_TEST_SUITE_LINKS === '1') {
+    const viewport = page.viewportSize()!;
+    const launcher = page.getByRole('button', { name: '切换平台' });
+    for (const width of [1366, 320]) {
+      await page.setViewportSize({ width, height: 850 });
+      await launcher.click();
+      const picker = page.getByRole('dialog', { name: '切换平台' });
+      await expect(picker.getByRole('link')).toHaveCount(4);
+      await expect(picker.locator('a[href="https://id.example.com/"]')).toHaveCount(1);
+      expect(await picker.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      await page.screenshot({ path: '/tmp/aigw-picker-' + width + '.png' });
+      await page.keyboard.press('Escape');
+      await expect(picker).toHaveCount(0);
+      await expect(launcher).toBeFocused();
+    }
+    await page.setViewportSize(viewport);
+  }
   await page.getByRole('button', { name: /新建组织/ }).click();
   await page.getByLabel('组织名称', { exact: true }).fill('研发团队');
   await page.getByRole('button', { name: '确认创建' }).click();

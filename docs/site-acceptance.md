@@ -38,7 +38,7 @@ SITE_EVIDENCE=/tmp/site-evidence node ai-governance-gateway/web/scripts/check-si
 
 ## 五工程视觉规范
 
-网关 web/src/suite.css 维护共享样式。每个工程提交本地副本，单仓库构建无须访问其他仓库。五仓库同级检出时从网关根目录执行以下命令。默认只校验一致性，明确传入 --write 才覆盖其他工程的 suite.css。
+网关 web/src/suite.css 和 web/src/suite.ts 维护共享样式和平台切换逻辑。每个工程提交本地副本，单仓库构建无须访问其他仓库。五仓库同级检出时从网关根目录执行以下命令。默认只校验一致性，明确传入 --write 才覆盖其他工程的 suite.css 和 suite.ts。
 
 ```sh
 node web/scripts/sync-suite.mjs --write
@@ -49,3 +49,20 @@ node web/scripts/sync-suite.mjs
 - 键盘操作需要可见焦点。窄屏保持登录和语言切换可达。表格及导航的局部滚动不能撑宽整页。
 - Octop 无已保存偏好时使用内置 teal。显式调色板和深色模式仍由应用控制。AKB 保留原有暗色工作区配色。IAM 的外部 Keycloak 登录页由身份源管理。
 - 入口脚本覆盖网关组织登录链接、AKB 普通与管理员切换、EAC 语言与本地表单、Octop 找回密码入口。IAM 的 shell-console.mjs 单独加载控制台，使用模拟身份和只读数据，检查语言、导航和三种宽度。
+
+## 部署跨平台切换器
+
+五个控制台均支持构建变量 VITE_SUITE_LINKS。在各自的前端构建环境中设置同一份 JSON，替换为企业批准的入口地址，再按原流程构建和发布。已发布的静态包不会读取服务进程后设的环境变量。没有配置时保留单平台布局。
+
+```sh
+export VITE_SUITE_LINKS='{"gateway":"https://gateway.example.com/","iam":"https://iam.example.com/","octop":"https://agents.example.com/console/","eac":"https://eac.example.com/","akb":"https://kb.example.com/"}'
+npm run build
+```
+
+只配置实际启用的平台。上例域名仅用于说明。允许 HTTPS 地址及部署子路径，不允许用户名、密码、查询参数和片段。未知平台和无效条目自动忽略。配置进入公开静态资源，请勿填写秘密、内部令牌或带用户信息的路径。部署方须核对目标域名、重定向和访问权限。
+
+登录后从网关、IAM、EAC、AKB 顶栏或 Octop 侧栏账户旁的九宫格按钮进入。列表排除当前平台，只有当前平台时隐藏按钮。用户可核对目标主机，链接在独立标签打开并设置 noopener 和 noreferrer。切换器不复制登录态、项目、租户和任务委托。目标平台仍须自行鉴权，浏览器已有的目标站点会话仍按其 Cookie 和身份源策略生效。
+
+验收时分别检查无配置、单个平台、错误地址、完整配置和受限账号。验证新标签页的地址、目标站点登录及拒绝行为，随后返回原页检查表单和当前项目未变。IAM 的 tests/shell-console.mjs 使用保留示例域名，验证三种宽度、中英文、关闭与焦点恢复、链接隔离和无效配置过滤，不会访问外部站点。
+
+复跑切换器断言时，先按上述五个示例域名构建隔离测试包。网关浏览器套件另设 AIGW_TEST_SUITE_LINKS=1，检查移动端和桌面的四个链接、IAM 示例地址与焦点。EAC 企业版启动后执行 EAC_TEST_SUITE_LINKS=1 make enterprise-ui-test。上述两个测试开关仅用于完整示例清单，不能用于判断生产部署是否应开放所有入口。

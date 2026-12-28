@@ -1,5 +1,7 @@
 # ai-governance-gateway
 
+[五平台切换器部署](docs/site-acceptance.md#部署跨平台切换器)
+
 [五平台网站验收](docs/site-acceptance.md) · [执行失败分析](docs/release.md#150-五平台网站验收和执行失败分析)
 
 [V5.35 开发中 · 跨实例执行趋势](docs/release.md#149-跨实例执行趋势) · 按小时核对项目执行结果，跳转调用账本。

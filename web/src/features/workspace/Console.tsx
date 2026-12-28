@@ -1,3 +1,4 @@
+import { suiteFor } from '../../suite';
 import { ReleasePanel } from './ReleasePanel';
 import { useRef, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -37,6 +38,8 @@ import { DevicePanel } from '../devices/DevicePanel';
 import { DepartmentPanel } from '../departments/DepartmentPanel';
 import { MemberPanel } from '../members/MemberPanel';
 import { AuditPanel } from '../audit/AuditPanel';
+
+const suite = suiteFor('gateway');
 
 export function Console({ session }: { session: Session }) {
   const returnFocus = useRef<HTMLElement | null>(null);
@@ -314,6 +317,16 @@ export function Console({ session }: { session: Session }) {
             控制台 <span>/</span> {viewLabel}
           </span>
           <div className="account">
+            {suite.enabled && (
+              <button
+                className="suite-launch"
+                type="button"
+                aria-haspopup="dialog"
+                aria-label="切换平台"
+                title="切换平台"
+                onClick={() => suite.open()}
+              />
+            )}
             <span className="avatar" aria-hidden="true">
               {(session.display_name ?? session.user.subject).slice(0, 1).toUpperCase()}
             </span>
