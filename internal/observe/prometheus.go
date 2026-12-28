@@ -120,5 +120,7 @@ func (r *Registry) prometheus() string {
 		}
 	}
 	fmt.Fprintf(&s, "# HELP aigw_process_start_time_seconds Gateway process start time.\n# TYPE aigw_process_start_time_seconds gauge\naigw_process_start_time_seconds %d\n", r.started.Unix())
+	s.WriteString("# HELP aigw_supplier_circuit_transitions_total Committed supplier circuit incident boundaries on this instance.\n# TYPE aigw_supplier_circuit_transitions_total counter\n")
+	fmt.Fprintf(&s, "aigw_supplier_circuit_transitions_total{event=\"opened\"} %d\naigw_supplier_circuit_transitions_total{event=\"recovered\"} %d\n", r.opened, r.recovered)
 	return s.String()
 }

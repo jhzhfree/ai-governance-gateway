@@ -225,7 +225,15 @@ func run(ctx context.Context, c config) error {
 	default:
 		return fmt.Errorf("invalid AIGW_GUARDRAILS")
 	}
-	mux.Handle("/v1/", &gateway.Handler{Guardrails: guardrails, DeviceProof: store.VerifyDeviceRequest, Keywords: keyword.New(pool), Content: content, ListModels: store.KeyModels, Monitor: monitor, Circuits: circuit.New(pool), Admission: admission.New(pool), Attempts: execution.New(pool), Providers: providers, Ledger: ledger, Authorize: store.ResolveKey, Client: client, Upstream: c.upstream, Report: func(id, code string) { log.Printf("request_id=%s code=%s", id, code) }})
+	circuits := circuit.NewObserved(pool, func(e circuit.Transition) {
+		monitor.RecordCircuit(e.Recovered)
+		event := "opened"
+		if e.Recovered {
+			event = "recovered"
+		}
+		log.Printf("event=supplier_circuit_%s route_sha256=%s generation=%d", event, e.RouteHash, e.Generation)
+	})
+	mux.Handle("/v1/", &gateway.Handler{Guardrails: guardrails, DeviceProof: store.VerifyDeviceRequest, Keywords: keyword.New(pool), Content: content, ListModels: store.KeyModels, Monitor: monitor, Circuits: circuits, Admission: admission.New(pool), Attempts: execution.New(pool), Providers: providers, Ledger: ledger, Authorize: store.ResolveKey, Client: client, Upstream: c.upstream, Report: func(id, code string) { log.Printf("request_id=%s code=%s", id, code) }})
 	mux.HandleFunc("GET /health/live", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })
 	dbReady := readiness(pool)
 	mux.HandleFunc("GET /health/ready", func(w http.ResponseWriter, r *http.Request) {

@@ -1,0 +1,16 @@
+groups:
+  - name: aigw-supplier-transitions
+    interval: 30s
+    rules:
+      - alert: AIGWSupplierCircuitOpened
+        expr: sum by (job, cluster) (increase(aigw_supplier_circuit_transitions_total{job="aigw",event="opened"}[5m])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: 近五分钟发生供应商路由熔断，请检查项目运行状态
+      - alert: AIGWSupplierCircuitRecovered
+        expr: sum by (job, cluster) (increase(aigw_supplier_circuit_transitions_total{job="aigw",event="recovered"}[5m])) > 0
+        labels:
+          severity: info
+        annotations:
+          summary: 近五分钟有供应商路由探测成功，请核对具体路由

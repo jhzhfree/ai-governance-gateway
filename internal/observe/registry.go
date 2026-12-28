@@ -25,12 +25,25 @@ type Snapshot struct {
 	Tracked    bool      `json:"tracked"`
 	Counters   Counters  `json:"counters"`
 }
+
+// RecordCircuit counts committed transitions on the instance that completed the permit.
+func (r *Registry) RecordCircuit(recovered bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if recovered {
+		r.recovered++
+	} else {
+		r.opened++
+	}
+}
+
 type Registry struct {
-	mu      sync.Mutex
-	id      string
-	started time.Time
-	scopes  map[[2]string]Counters
-	ingress map[ingressKey]ingressCounters
+	opened, recovered uint64
+	mu                sync.Mutex
+	id                string
+	started           time.Time
+	scopes            map[[2]string]Counters
+	ingress           map[ingressKey]ingressCounters
 }
 
 func New() *Registry {

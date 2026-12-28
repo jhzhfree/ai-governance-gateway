@@ -98,3 +98,16 @@ func TestPrometheusBoundedLabelsHistogramAndConcurrentScrapes(t *testing.T) {
 		t.Fatal("invalid exposition")
 	}
 }
+
+func TestCircuitTransitionCounters(t *testing.T) {
+	r := New()
+	r.RecordCircuit(false)
+	r.RecordCircuit(true)
+	r.RecordCircuit(false)
+	body := r.prometheus()
+	for _, sample := range []string{`aigw_supplier_circuit_transitions_total{event="opened"} 2`, `aigw_supplier_circuit_transitions_total{event="recovered"} 1`} {
+		if !strings.Contains(body, sample+"\n") {
+			t.Fatal("missing " + sample)
+		}
+	}
+}

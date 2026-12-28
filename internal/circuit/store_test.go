@@ -150,3 +150,38 @@ func TestNeutralAndSuccessClassificationAndReadOnlySnapshot(t *testing.T) {
 		t.Fatal("canceled probe claimed healthy")
 	}
 }
+
+func TestSharedIncidentNotifications(t *testing.T) {
+	pool, _, _ := testutil.Database(t)
+	ctx := context.Background()
+	const key = "private-route"
+	var events []circuit.Transition
+	notify := func(e circuit.Transition) {
+		var state string
+		var generation int64
+		if err := pool.QueryRow(ctx, "SELECT state,generation FROM supplier_circuits WHERE route_key=$1", key).Scan(&state, &generation); err != nil || generation != e.Generation || (state == "closed") != e.Recovered {
+			t.Fatalf("event before commit: %v %s", err, state)
+		}
+		events = append(events, e)
+	}
+	a, b := circuit.NewObserved(pool, notify), circuit.NewObserved(pool, notify)
+	stale := acquire(t, a, key)
+	for i := 0; i < circuit.Threshold; i++ {
+		p := acquire(t, b, key)
+		complete(t, p, circuit.Failure)
+		complete(t, p, circuit.Failure)
+	}
+	complete(t, stale, circuit.Success)
+	if _, err := a.Acquire(ctx, key); err == nil {
+		t.Fatal("unexpected dispatch")
+	}
+	for _, outcome := range []circuit.Outcome{circuit.Neutral, circuit.Failure, circuit.Success} {
+		if _, err := pool.Exec(ctx, "UPDATE supplier_circuits SET retry_at=clock_timestamp()-interval '1 second' WHERE route_key=$1", key); err != nil {
+			t.Fatal(err)
+		}
+		complete(t, acquire(t, a, key), outcome)
+	}
+	if len(events) != 2 || events[0].Recovered || !events[1].Recovered || events[1].Generation <= events[0].Generation || len(events[0].RouteHash) != 64 || events[0].RouteHash != events[1].RouteHash {
+		t.Fatalf("unexpected events %+v", events)
+	}
+}

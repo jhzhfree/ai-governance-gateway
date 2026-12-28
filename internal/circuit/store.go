@@ -3,6 +3,8 @@ package circuit
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"math"
 	"sync/atomic"
@@ -39,9 +41,25 @@ type Snapshot struct {
 	RetryAfter int    `json:"retry_after"`
 	Failures   int    `json:"failures"`
 }
-type Store struct{ pool *pgxpool.Pool }
 
-func New(pool *pgxpool.Pool) *Store { return &Store{pool} }
+// Transition identifies a committed incident boundary without exposing the route key.
+type Transition struct {
+	RouteHash  string
+	Generation int64
+	Recovered  bool
+}
+
+type Store struct {
+	pool   *pgxpool.Pool
+	notify func(Transition)
+}
+
+// NewObserved invokes notify after commit. The callback must be concurrency safe.
+func NewObserved(pool *pgxpool.Pool, notify func(Transition)) *Store {
+	return &Store{pool: pool, notify: notify}
+}
+
+func New(pool *pgxpool.Pool) *Store { return NewObserved(pool, nil) }
 func Read(ctx context.Context, tx pgx.Tx, key string, at time.Time) (v Snapshot, err error) {
 	var until *time.Time
 	err = tx.QueryRow(ctx, `SELECT state,retry_at,failures FROM supplier_circuits WHERE route_key=$1`, key).Scan(&v.State, &until, &v.Failures)
@@ -65,7 +83,8 @@ func (p *permit) Complete(ctx context.Context, outcome Outcome) error {
 	if p.done.Swap(true) {
 		return nil
 	}
-	return pgx.BeginFunc(ctx, p.store.pool, func(tx pgx.Tx) error {
+	var event *Transition
+	err := pgx.BeginFunc(ctx, p.store.pool, func(tx pgx.Tx) error {
 		var state string
 		var generation int64
 		var failures int
@@ -75,6 +94,7 @@ func (p *permit) Complete(ctx context.Context, outcome Outcome) error {
 		if generation != p.generation || state == "open" {
 			return nil
 		}
+		before := state
 		switch {
 		case outcome == Success:
 			if state == "half_open" {
@@ -95,9 +115,17 @@ func (p *permit) Complete(ctx context.Context, outcome Outcome) error {
 		default:
 			return nil
 		}
+		if (before == "closed" && state == "open") || (before == "half_open" && state == "closed") {
+			digest := sha256.Sum256([]byte(p.key))
+			event = &Transition{RouteHash: hex.EncodeToString(digest[:]), Generation: generation, Recovered: state == "closed"}
+		}
 		_, err := tx.Exec(ctx, `UPDATE supplier_circuits SET state=$2,generation=$3,failures=$4,retry_at=CASE WHEN $2='closed' THEN NULL ELSE clock_timestamp()+$5::double precision*interval '1 second' END,updated_at=clock_timestamp() WHERE route_key=$1`, p.key, state, generation, failures, Cooldown.Seconds())
 		return err
 	})
+	if err == nil && event != nil && p.store.notify != nil {
+		p.store.notify(*event)
+	}
+	return err
 }
 func (s *Store) Acquire(ctx context.Context, key string) (Permit, error) {
 	if key == "" || len(key) > 512 {

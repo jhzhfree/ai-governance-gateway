@@ -50,3 +50,21 @@ sum(rate(aigw_gateway_requests_total[5m]))
 ```
 
 持久历史由境内 Prometheus TSDB 保存，按容量配置保留周期（例如 30 天）和备份。计数为进程内累积值，重启归零；用 `rate`/`increase` 处理重启，不能直接跨实例相加累计值来生成财务报表。网关本地持久采样、成本报表、OTel 追踪与通知仍在交付计划中，当前实现未宣称这些能力已完成。
+
+## 供应商熔断与恢复通知
+
+网关提交共享熔断状态变更后，首次从放行转为暂停时在处理实例上增加 `aigw_supplier_circuit_transitions_total{event="opened"}`。单次探测成功恢复放行时增加同名计数器的 `event="recovered"`。重复拒绝、失败或取消的探测、过期回执不会重复通知。两个序列从零起步，重启后清零。计数器不含组织、项目、模型或路由标签。
+
+1. 按上文配置认证，逐实例抓取，避免用轮询负载均衡地址混合不同进程的计数器。多集群共用 Prometheus 时，在各目标的 static_configs.labels 中设置唯一的 cluster 值。同一集群内的实例使用相同值。
+2. 在源码目录检查规则，按需调整 job 名称及配套测试。将 `supplier.rules.yml` 复制到监控主机，将其路径加入 Prometheus 的 rule_files，执行配置检查后重载。测试文件无需部署。
+
+```sh
+cd deploy/monitoring
+promtool check rules supplier.rules.yml
+promtool test rules supplier.test.yml
+```
+
+3. 在现有境内 Alertmanager 按 cluster、job、alertname 分组，将 AIGWSupplierCircuitOpened 分配给值班组，AIGWSupplierCircuitRecovered 用作信息提示。对这两类事件建议关闭接收端的 send_resolved。告警按最近五分钟的增量聚合，窗口结束仅表示近期未观察到新事件。不同路由可能同时产生两种通知，请勿据此自动关闭工单或重放请求。
+4. 查阅受控网关日志中的 `event=supplier_circuit_opened` 与 `event=supplier_circuit_recovered`。在同一数据库生命周期内用 route_sha256 关联同一版本的路由，以 generation 判断顺序。该摘要由完整路由键计算，不能跨版本关联。用项目「流量与核查」确认当前状态。对已撤销的路由应结合变更记录人工核对。
+
+这是尽力通知。提交后进程退出、首次抓取前已发生变更、抓取中断或配置版本切换均可能造成事件缺失。应独立监控抓取可用性。禁止将计数器差值解释为当前熔断数量。回滚前先移除规则并重载监控配置，网关回退无需修改数据库。

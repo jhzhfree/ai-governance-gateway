@@ -1,0 +1,33 @@
+rule_files:
+  - supplier.rules.yml
+evaluation_interval: 30s
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'aigw_supplier_circuit_transitions_total{job="aigw",cluster="cn",instance="a",event="opened"}'
+        values: '5 6 6 0 0 0 0 0'
+      - series: 'aigw_supplier_circuit_transitions_total{job="aigw",cluster="cn",instance="b",event="opened"}'
+        values: '0 1 1 1 1 1 1 1'
+      - series: 'aigw_supplier_circuit_transitions_total{job="aigw",cluster="cn",instance="b",event="recovered"}'
+        values: '0 0 0 0 0 0 1 1'
+      - series: 'aigw_supplier_circuit_transitions_total{job="other",event="opened"}'
+        values: '0+1x7'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: AIGWSupplierCircuitOpened
+        exp_alerts:
+          - exp_labels: {job: aigw, cluster: cn, severity: warning}
+            exp_annotations:
+              summary: 近五分钟发生供应商路由熔断，请检查项目运行状态
+      - eval_time: 5m30s
+        alertname: AIGWSupplierCircuitOpened
+        exp_alerts: []
+      - eval_time: 5m30s
+        alertname: AIGWSupplierCircuitRecovered
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: AIGWSupplierCircuitRecovered
+        exp_alerts:
+          - exp_labels: {job: aigw, cluster: cn, severity: info}
+            exp_annotations:
+              summary: 近五分钟有供应商路由探测成功，请核对具体路由
