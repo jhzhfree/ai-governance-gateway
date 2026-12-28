@@ -30,6 +30,10 @@ git -C "$iam" archive "$iam_sha" | tar -xf - -C "$work/iam"
 )
 bash "$work/iam/deploy/build-release.sh"
 bash "$work/iam/deploy/verify-console.sh" "$work/gateway"
+(
+  unset LAB_AKB_DIR LAB_OCTOP LAB_GROUP_UI LAB_EAC_ORIGIN LAB_EAC_TOKEN LAB_EAC_SEED
+  GATEWAY_DIR="$work/gateway" bash "$work/iam/tests/run-keycloak-proxy.sh"
+)
 python3 "$work/gateway/scripts/release.py" pack "$version" "$gateway_sha" "$iam_sha" "$VITE_KEYCLOAK_URL" \
   "$work/gateway" "$work/iam" "$output" >"$work/digest"
 printf '%s  %s\n' "$(cat "$work/digest")" "$(basename "$output")" | tee "$output.sha256"
