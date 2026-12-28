@@ -22,7 +22,7 @@
 
 生产数据库变更须单独审批并先完成备份和兼容性评估。使用网关迁移工具 up、status、check，独立护栏库运行 guardrails migrate，IAM 确认 Flyway V1 至 V28 成功。不要将服务重启作为首次迁移步骤。示例钩子读取 AIGW_DATABASE_URL、IAM_PG_SERVICE 和 GUARDRAILS_PG_SERVICE，后两者使用受控 libpq 服务配置。BACKUP_DIR 下需有 24 小时内创建的 gateway.dump、guardrails.dump、iam.dump。pg_restore --list 仅检查备份目录可读性，生产仍应单独演练恢复。
 
-配置 IAM_EXPECTED_ISSUER_ORIGIN、IAM_WEB_ORIGIN、GATEWAY_WEB_ORIGIN 和 INVENTORY_CONFIG。后者沿用第 121 章的巡检配置，需提前准备所有必需工作负载的证书、IAM 令牌、节点快照和清单。禁止把演练域名 login.example.invalid 用于正式上线。
+从独立审批记录取得本次制品摘要并执行 `export APPROVED_SHA256`，确保变量已赋值且传入钩子进程。配置 IAM_EXPECTED_ISSUER_ORIGIN、IAM_WEB_ORIGIN、GATEWAY_WEB_ORIGIN 和 INVENTORY_CONFIG。后者沿用第 121 章的巡检配置，需提前准备所有必需工作负载的证书、IAM 令牌、节点快照和清单。禁止把演练域名 login.example.invalid 用于正式上线。
 
 ### 124.3 切换、验证与失败恢复
 
@@ -290,3 +290,12 @@ IAM 复核应用列表返回 manual 和 queued。未完成且没有下次执行�
 ### 139.3 启动后身份联调
 
 联合构建在生成 ZIP 之前运行 IAM 的 tests/run-keycloak-proxy.sh。构建机须提供 Docker 和空闲的回环端口 8080、8081、18443。用刚打包的 JAR 和临时 Keycloak 身份域完成管理登录、复核、登记、任务委托、撤权及客户端停用。运行失败时禁止生成候选包。此步骤使用隔离业务样例，实际企业身份域、模型供应商与业务系统仍按 139.2 验收。
+
+### 139.4 主机生产预检与演练包隔离
+
+本项更新部署在制品外。将本仓库 deploy/security/release-hook.example.sh 与主机现有钩子逐项比对，保留环境专用的服务名、备份路径和健康检查，按受保护可执行文件重新安装。仅更新 ZIP 不会更新钩子。既有自动化升级前必须给执行预检的进程传入 APPROVED_SHA256。
+
+1. 从独立审批记录读取本次 ZIP 的 64 位小写十六进制 SHA-256。不能直接用同包下载的校验文件替代审批。主机钩子只核对值是否一致，审批来源和写权限由外部发布系统保障。
+2. 单机执行 activate 前在同一进程环境中设置并导出 APPROVED_SHA256。集群发布时对所有目标节点分别配置，与计划 sha256 核对，按变更单隔离环境，结束后清除。切换命令先校验 ZIP 内容，钩子再核对候选目录的摘要前缀。缺失或不一致时不得切换 current。
+3. IAM_EXPECTED_ISSUER_ORIGIN 必须与清单完全一致。使用规范 HTTPS 源地址，不带路径、尾斜杠或默认端口。预检拒绝示例域、测试保留域、单标签名称、回环及链路本地地址，允许企业内网多级域名和私网 IPv4。此检查不验证 DNS 解析、证书或企业域所有权，仍需目标环境联调。
+4. 负向验收可在隔离目录使用 V5.31 RC2 演练包。即使摘要与清单身份入口均匹配，也应在覆盖计划检查前收到 Reserved Keycloak origin。不得改写清单重新放行。按真实目标域重建、复核并重新审批。已安装版本的恢复路径不依赖本次候选摘要。

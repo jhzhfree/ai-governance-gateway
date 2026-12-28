@@ -24,14 +24,40 @@ case "$1" in
   preflight)
     : "${AIGW_DATABASE_URL:?required}" "${IAM_WEB_ORIGIN:?required}" "${GATEWAY_WEB_ORIGIN:?required}"
     : "${IAM_EXPECTED_ISSUER_ORIGIN:?required}" "${INVENTORY_CONFIG:?required}"
+    : "${APPROVED_SHA256:?export the independently approved bundle digest}"
+    name=${candidate##*/}
+    if [[ ! "$APPROVED_SHA256" =~ ^[a-f0-9]{64}$ || "$name" != "$APPROVED_SHA256"-?* ]]; then
+      echo 'Host approval digest mismatch' >&2
+      exit 1
+    fi
     python3 - "$candidate/release.json" "$IAM_EXPECTED_ISSUER_ORIGIN" <<'PY'
-import json,sys
+import ipaddress,json,re,sys
 with open(sys.argv[1]) as f:
     metadata=json.load(f)
     if metadata['iam_schema'] != 28:
         sys.exit('New activation requires IAM V28')
-    if metadata['issuer_origin'] != sys.argv[2] or '.invalid' in sys.argv[2]:
+    if metadata['issuer_origin'] != sys.argv[2]:
         sys.exit('Keycloak origin mismatch')
+origin=re.fullmatch(r'https://([a-z0-9.-]+)(?::([1-9][0-9]{0,4}))?', sys.argv[2])
+if not origin or (origin[2] and (int(origin[2]) > 65535 or int(origin[2]) == 443)):
+    sys.exit('Invalid production Keycloak origin')
+host=origin[1]
+reserved=('example.org','example.net','example.com','example','invalid','localhost','test')
+if any(host == zone or host.endswith('.'+zone) for zone in reserved):
+    sys.exit('Reserved Keycloak origin')
+labels=host.split('.')
+if len(host)>253 or len(labels)<2 or not all(
+    re.fullmatch('[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', label) for label in labels
+):
+    sys.exit('Invalid production Keycloak hostname')
+if re.fullmatch(r'[0-9]+|0x[a-f0-9]*', labels[-1]):
+    try:
+        address=ipaddress.IPv4Address(host)
+    except ValueError:
+        sys.exit('Invalid production Keycloak address')
+    if (address.is_loopback or address.is_link_local or address.is_unspecified
+            or address.is_multicast or address.is_reserved):
+        sys.exit('Reserved Keycloak address')
 PY
     check_plan "$candidate"
     if [[ -L "$(dirname "$candidate")/current" ]]; then
