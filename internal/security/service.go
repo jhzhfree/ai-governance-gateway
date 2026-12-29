@@ -75,7 +75,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if (p.IAMReporter || p.IAMOverview) &&
 		!(p.IAMReporter && r.Method == "POST" && r.URL.Path == base+"iam/revocation") &&
-		!(p.IAMOverview && r.Method == "GET" && r.URL.Path == base+"iam/overview" && r.URL.RawQuery == "") {
+		!(p.IAMOverview && r.Method == "GET" && (r.URL.Path == base+"iam/overview" || r.URL.Path == base+"iam/inbox") && r.URL.RawQuery == "") {
 		w.WriteHeader(403)
 		return
 	}
@@ -382,6 +382,11 @@ func (s *Service) get(ctx context.Context, w http.ResponseWriter, p Principal, p
  SELECT d.subject,d.execution AS execution_id,d.decision_id,b.business_status,b.upstream_id AS invocation_id,b.changed_at
  FROM sec_dispatch d JOIN sec_business_receipt b USING(decision_id)
  WHERE d.tenant=$1 ORDER BY b.changed_at DESC,d.decision_id LIMIT 100) r`, p.Tenant).Scan(&data)
+	case path == "iam/inbox" && p.IAMOverview:
+		err = s.db.QueryRow(ctx, `SELECT json_build_object(
+            'pending', count(*),
+            'urgent', count(*) FILTER (WHERE expires <= statement_timestamp() + interval '5 minutes')
+        ) FROM sec_approval WHERE tenant=$1 AND state='pending' AND expires>statement_timestamp()`, p.Tenant).Scan(&data)
 	case path == "iam/overview" && p.IAMOverview:
 		err = s.db.QueryRow(ctx, overviewSQL, p.Tenant).Scan(&data)
 	case path == "audit/incidents" && p.Reviewer:

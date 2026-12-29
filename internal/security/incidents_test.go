@@ -200,3 +200,41 @@ func TestIncidentIsolationAndLink(t *testing.T) {
 	}
 	check(worker, false)
 }
+
+func TestIAMInboxCounts(t *testing.T) {
+	ctx := t.Context()
+	db := testutil.EmptyDatabase(t)
+	if err := Install(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	s := Service{db: db}
+	get := func(p Principal, code int) map[string]int {
+		w := httptest.NewRecorder()
+		s.get(ctx, w, p, "iam/inbox")
+		if w.Code != code {
+			t.Fatal(w.Code)
+		}
+		var counts map[string]int
+		if code == 200 && (json.Unmarshal(w.Body.Bytes(), &counts) != nil || len(counts) != 2) {
+			t.Fatal(w.Body.String())
+		}
+		return counts
+	}
+	get(Principal{Tenant: "ops", IAMReporter: true}, 404)
+	get(Principal{Tenant: "ops", Reviewer: true}, 404)
+	_, err := db.Exec(ctx, `INSERT INTO sec_approval(id,tenant,subject,execution,binding,policy,summary,state,expires)
+ SELECT id,tenant,'bot',id,'binding','policy','{}',state,now()+minutes*interval '1 minute'
+ FROM (VALUES ('a','ops','pending',2),('b','ops','pending',8),('c','ops','approved',1),
+ ('d','ops','pending',-1),('e','other','pending',1),('f','ops','cancelled',1)) x(id,tenant,state,minutes)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := Principal{Tenant: "ops", IAMOverview: true}
+	if c := get(p, 200); c["pending"] != 2 || c["urgent"] != 1 {
+		t.Fatal(c)
+	}
+	p.Tenant = "empty"
+	if c := get(p, 200); c["pending"] != 0 || c["urgent"] != 0 {
+		t.Fatal(c)
+	}
+}

@@ -1745,6 +1745,46 @@
         }
       }
     },
+    "/iam/inbox": {
+      "get": {
+        "summary": "Tenant pending approval counts for IAM overview mTLS identities. No request details.",
+        "responses": {
+          "200": {
+            "description": "Aggregate counts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "pending": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Unexpired pending approvals"
+                    },
+                    "urgent": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Subset expiring in the next five minutes"
+                    }
+                  },
+                  "required": [
+                    "pending",
+                    "urgent"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "503": {
+            "description": "Audit store unavailable"
+          }
+        }
+      }
+    },
     "/iam/overview": {
       "get": {
         "summary": "Tenant aggregates only for IAM overview mTLS identities. Rolling 24h events and current active holds.",
